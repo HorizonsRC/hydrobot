@@ -1,4 +1,5 @@
 """Processor class."""
+from sqlalchemy.sql.operators import from_
 
 import copy
 import dataclasses
@@ -221,6 +222,8 @@ class Processor:
         self._check_data = EMPTY_CHECK_DATA.copy()
         self._quality_data = EMPTY_QUALITY_DATA.copy()
         self.standard_origin = None  # set by load_data()
+        self.quality_origin = None # set by load_data(quality=True)
+        self.check_origin = None # set by load_data()
 
         (
             self.standard_item_name,
@@ -487,390 +490,187 @@ class Processor:
             self.report_processing_issue(**dataclasses.asdict(note))
         return frame, standard
 
+    def _read_quality(self, site, measurement, from_date, to_date):
+        """Ask the provider for a quality series and build its frame.
+
+        Returns ``(QualityFrame, QualityData)``. Reports what building the frame
+        noted as processing issues.
+        """
+        site = self._site if site is None else site
+        measurement = (
+            self._standard_measurement_name if measurement is None else measurement
+        )
+        from_date = self._from_date if from_date is None else pd.Timestamp(from_date)
+        to_date = self._to_date if to_date is None else pd.Timestamp(to_date)
+
+        quality = self.provider.get_quality(site, measurement, from_date, to_date)
+        frame = importing.quality_frame(quality)
+        for note in frame.notes:
+            self.report_processing_issue(**dataclasses.asdict(note))
+        return frame, quality
+
     @ClassLogger
     def import_quality(
         self,
-        standard_hts_filename: str | None = None,
         site: str | None = None,
-        standard_measurement_name: str | None = None,
-        standard_data_source_name: str | None = None,
-        quality_data: pd.DataFrame | None = None,
-        from_date: str | None = None,
-        to_date: str | None = None,
-        base_url: str | None = None,
-    ):
-        """
-        Import quality data.
+        measurement: str | None = None,
+        from_date: str | pd.Timestamp | None = None,
+        to_date: str | pd.Timestamp | None = None,
+    ) -> pd.DataFrame:
+        """Read a quality series from the provider and return it as a frame.
+
+        Like ``import_standard`` this READS and RETURNS, and stores nothing.
+        ``load_data(quality=True)`` is what stores the run's own quality.
 
         Parameters
         ----------
-        standard_hts_filename : str or None, optional
-            Where to get quality data from
-        site : str or None, optional
-            Which site to get data from
-        standard_measurement_name : str or None, optional
-            Name for measurement to get
-        standard_data_source_name : str or None, optional
-            Name for data source to get
-        quality_data : pd.DataFrame or None, optional
-            data which just gets overwritten I think? should maybe be removed
-        from_date : str or None, optional
-            The start date for data retrieval. If None, defaults to the earliest available
-            data.
-        to_date : str or None, optional
-            The end date for data retrieval. If None, defaults to latest available
-            data.
-        base_url : str, optional
-            Base of the url to use for the hilltop server request. Defaults to the Processor value.
-
-
+        site : str, optional
+            Defaults to the run's site.
+        measurement : str, optional
+            The STANDARD measurement whose quality is wanted. Defaults to the
+            run's standard measurement.
+        from_date, to_date : str or pd.Timestamp, optional
+            Defaults to the run's dates.
 
         Returns
         -------
         pd.DataFrame
+            Columns ``Raw``, ``Value``, ``Code`` and ``Details``, indexed by
+            ``Time``. ``Raw`` and ``Value`` hold the integer quality codes. If
+            nothing has been processed yet the frame is empty, and a processing
+            issue (``MQD``) says so, with the request URL.
 
         Raises
         ------
-        TypeError
-            If the parsed Quality data is not a pandas.Series.
-
-        Notes
-        -----
-        This method imports Quality data from the specified server based on the
-        provided parameters. It retrieves data using the `data_acquisition.get_data`
-        function and updates the Quality Series in the instance. The data is parsed and
-        formatted according to the item_info in the data source.
-
-
-        Examples
-        --------
-        >>> processor = Processor(...)  # initialize processor instance
-        >>> processor.import_quality(
-        ...     from_date='2022-01-01', to_date='2022-01-10', overwrite=True
-        ... )
+        DataProviderError
+            If the provider fails, or finds more than one matching series.
         """
-        if standard_hts_filename is None:
-            standard_hts_filename = self._standard_hts_filename
-        if site is None:
-            site = self.site
-        if standard_measurement_name is None:
-            standard_measurement_name = self._standard_measurement_name
-        if standard_data_source_name is None:
-            standard_data_source_name = self.standard_data_source_name
-        if from_date is None:
-            from_date = self.from_date
-        if to_date is None:
-            to_date = self.to_date
-        if quality_data is None:
-            quality_data = EMPTY_QUALITY_DATA.copy()
-        if base_url is None:
-            base_url = self._base_url
+        frame, _ = self._read_quality(site, measurement, from_date, to_date)
+        return frame.data
 
-        response = data_acquisition.get_data(
-            base_url,
-            standard_hts_filename,
-            site,
-            standard_measurement_name,
-            from_date,
-            to_date,
-            tstype="Quality",
-        )
+    def _read_check(self, site, measurement, from_date, to_date):
+        """Ask the provider for a check series and build its frame.
 
-        response_found = False
-        raw_quality_data = EMPTY_QUALITY_DATA.copy()
-
-        if response.measurements is None or len(response.measurements) == 0:
-            self.report_processing_issue(
-                start_time=from_date,
-                end_time=to_date,
-                series_type="Quality",
-                message_type="error",
-                comment="No quality data found within specified date range, len0",
-                code="MQD",
+        Returns ``(CheckFrame, CheckData)``. Reports what building the frame
+        noted as processing issues.
+        """
+        site = self._site if site is None else site
+        measurement = self._check_measurement_name if measurement is None else measurement
+        if measurement is None:
+            raise ValueError(
+                "No check measurement to read. Give one, or set "
+                "check_measurement_name in the run config."
             )
-        else:
-            date_format = "Calendar"
-            data_source_options = []
-            for response_measurement in response.measurements:
-                if response_measurement.data_source.ts_type == "StdQualSeries":
-                    data_source_options += [response_measurement.data_source.name]
-                    if response_measurement.data_source.name == standard_data_source_name:
-                        if response_found:
-                            # Already found something, duplicated StdQualSeries
-                            raise ValueError(
-                                f"Multiple StdQualSeries found. Just found: {response}, "
-                                f"all candidates are: {response.measurements}."
-                            )
-                        # Found it. Now we extract it.
-                        response_found = True
-                        raw_quality_data = response_measurement.data.timeseries
-                        date_format = response_measurement.data.date_format
+        from_date = self._from_date if from_date is None else pd.Timestamp(from_date)
+        to_date = self._to_date if to_date is None else pd.Timestamp(to_date)
 
-            if not response_found:
-                self.report_processing_issue(
-                    start_time=from_date,
-                    end_time=to_date,
-                    series_type="Quality",
-                    message_type="error",
-                    comment="No quality data found within specified date range "
-                    "and with correct standard data source name"
-                    f"Quality data {standard_data_source_name} not found in server "
-                    f"response. Available options are {data_source_options}",
-                    code="MQD",
-                )
+        # The check VALUE is the item named in front of the brackets, e.g.
+        # "Check Pressure" in "Check Pressure [Atmospheric Pressure]".
+        item_name, _ = utils.measurement_datasource_splitter(measurement)
+        check = self.provider.get_check(site, measurement, from_date, to_date)
+        frame = importing.check_frame(check, item_name=item_name)
+        for note in frame.notes:
+            self.report_processing_issue(**dataclasses.asdict(note))
+        return frame, check
 
-            if not isinstance(raw_quality_data, pd.DataFrame):
-                raise TypeError(
-                    f"Expecting pd.DataFrame for Quality data, but got "
-                    f"{type(raw_quality_data)} from parser."
-                )
-            if not raw_quality_data.empty:
-                if date_format == "mowsecs":
-                    raw_quality_data.index = utils.mowsecs_to_datetime_index(
-                        raw_quality_data.index
-                    )
-                else:
-                    raw_quality_data.index = pd.to_datetime(raw_quality_data.index)
-            raw_quality_data.iloc[:, 0] = raw_quality_data.iloc[:, 0].astype(
-                int, errors="ignore"
-            )
-
-            quality_data["Raw"] = raw_quality_data.iloc[:, 0]
-            quality_data["Value"] = quality_data["Raw"]
-        return quality_data
 
     @ClassLogger
     def import_check(
         self,
-        check_hts_filename: str | None = None,
         site: str | None = None,
-        check_measurement_name: str | None = None,
-        check_data_source_name: str | None = None,
-        check_item_info: dict | None = None,
-        check_item_name: str | None = None,
-        check_data: pd.DataFrame | None = None,
-        from_date: str | None = None,
-        to_date: str | None = None,
-        base_url: str | None = None,
-    ):
-        """
-        Import Check data.
+        measurement: str | None = None,
+        from_date: str | pd.Timestamp | None = None,
+        to_date: str | pd.Timestamp | None = None,
+    ) -> pd.DataFrame:
+        """Read a check series from the provider and return it as a frame.
+
+        Like ``import_standard`` this READS and RETURNS, and stores nothing.
+        ``load_data(check=True)`` is what stores the run's own check data, and
+        the item descriptions that go with it.
 
         Parameters
         ----------
-        check_hts_filename : str or None, optional
-            Where to get check data from
-        site : str or None, optional
-            Which site to get data from
-        check_measurement_name : str or None, optional
-            Name for measurement to get
-        check_data_source_name : str or None, optional
-            Name for data source to get
-        check_item_info : dict or None, optional
-            ItemInfo to be used in hilltop xml
-        check_item_name : str or None, optional
-            ItemName to be used in hilltop xml
-        check_data : pd.DataFrame or None, optional
-            data which just gets overwritten I think? should maybe be removed
-        from_date : str or None, optional
-            The start date for data retrieval. If None, defaults to the earliest available
-            data.
-        to_date : str or None, optional
-            The end date for data retrieval. If None, defaults to latest available
-            data.
-        base_url : str, optional
-            Base of the url to use for the hilltop server request. Defaults to the Processor value.
+        site : str, optional
+            Defaults to the run's site.
+        measurement : str, optional
+            The full check measurement, e.g. ``"Check Pressure [Atmospheric
+            Pressure]"``. Defaults to the run's ``check_measurement_name``. There
+            is no fallback to any other name.
+        from_date, to_date : str or pd.Timestamp, optional
+            Defaults to the run's dates.
 
         Returns
         -------
-        check_data: pd.DataFrame
+        pd.DataFrame
+            Columns ``Raw``, ``Value``, ``Changes``, ``Recorder Time``,
+            ``Comment``, ``Source``, and ``QC``, indexed by ``Time``. Values are
+            already typed and scaled by the provider, so nothing is divided or
+            converted here. ``Source`` is the provider's source tag. If the range
+            holds no check data the frame is empty and an error (``MCD``) says
+            so, with the request URL. A ``Recorder Time`` far from its check's
+            time is reported as a warning (``RTM``) and left as it is.
 
         Raises
         ------
-        TypeError
-            If the parsed Check data is not a pandas.DataFrame.
-
-        Notes
-        -----
-        This method imports Check data from the specified server based on the provided
-        parameters. It retrieves data using the `data_acquisition.get_data` function.
-        The data is parsed and formatted according to the item_info in the data source.
-
-        Examples
-        --------
-        >>> processor = Processor(...)  # initialize processor instance
-        >>> processor.import_check(
-        ...     from_date='2022-01-01', to_date='2022-01-10', overwrite=True
-        ... )
+        ValueError
+            If there is no check measurement to read, or data came back without
+            the expected columns.
+        DataProviderError
+            If the provider fails, or finds more than one matching series.
         """
-        if check_hts_filename is None:
-            check_hts_filename = self.check_hts_filename
-        if site is None:
-            site = self._site
-        if check_measurement_name is None:
-            check_measurement_name = self._check_measurement_name
-        if check_data_source_name is None:
-            check_data_source_name = self.check_data_source_name
-        if check_item_info is None:
-            check_item_info = self.check_item_info
-        if check_item_name is None:
-            check_item_name = self.check_item_name
-        if check_data is None:
-            check_data = EMPTY_CHECK_DATA.copy()
-        if from_date is None:
-            from_date = self._from_date
-        if to_date is None:
-            to_date = self._to_date
-        if base_url is None:
-            base_url = self._base_url
-
-        response = data_acquisition.get_data(
-            base_url,
-            check_hts_filename,
-            site,
-            check_measurement_name,
-            from_date,
-            to_date,
-            tstype="CheckSeries",
-        )
-        raw_check_data = EMPTY_CHECK_DATA.copy()
-        raw_check_response = None
-        response_found = False
-        date_format = "Calendar"
-        if response is None:
-            self.report_processing_issue(
-                start_time=from_date,
-                end_time=to_date,
-                series_type="CheckSeries",
-                message_type="error",
-                comment="No check data found within specified date range.",
-                code="MCD",
-            )
-        else:
-            data_source_options = []
-            for meas in response.measurements:
-                data_source_options += [meas.data_source.name]
-                if (
-                    meas.data_source.name
-                    in [check_data_source_name, self.standard_data_source_name]
-                ) and (meas.data_source.ts_type == "CheckSeries"):
-                    if response_found:
-                        # Already found something, duplicated CheckSeries
-                        raise ValueError(
-                            f"Multiple CheckSeries found. Just found: {meas}, "
-                            f"all candidates are: {response.measurements}."
-                        )
-                    # Found it. Now we extract it.
-                    response_found = True
-
-                    date_format = meas.data.date_format
-
-                    # This could be a pd.Series
-                    if meas.data.timeseries is not None:
-                        self._check_data_format_titles = [
-                            a.item_name for a in meas.data_source.item_info
-                        ]
-                        self.check_data_source_info[
-                            "item_format"
-                        ] = meas.data_source.item_format
-                        raw_check_meas = meas
-                        raw_check_data = meas.data.timeseries
-                        check_item_info["item_name"] = meas.data_source.item_info[
-                            0
-                        ].item_name
-                        check_item_info["item_format"] = meas.data_source.item_info[
-                            0
-                        ].item_format
-                        check_item_info["divisor"] = meas.data_source.item_info[
-                            0
-                        ].divisor
-                        check_item_info["units"] = meas.data_source.item_info[0].units
-                        check_item_info["number_format"] = meas.data_source.item_info[
-                            0
-                        ].format
-            if not response_found:
-                self.report_processing_issue(
-                    start_time=from_date,
-                    end_time=to_date,
-                    series_type="CheckSeries",
-                    message_type="error",
-                    comment=f"Check data {check_data_source_name} not found in server "
-                    f"response. Available options are {data_source_options}",
-                    code="MCD",
-                )
-
-            if not isinstance(raw_check_data, pd.DataFrame):
-                raise TypeError(
-                    f"Expecting pd.DataFrame for Check data, but got {type(raw_check_data)}"
-                    "from parser."
-                )
-            if not raw_check_data.empty:
-                if date_format == "mowsecs":
-                    raw_check_data.index = utils.mowsecs_to_datetime_index(
-                        raw_check_data.index
-                    )
-                else:
-                    raw_check_data.index = pd.to_datetime(raw_check_data.index)
-
-            if not raw_check_data.empty and raw_check_meas is not None:
-                # TODO: Maybe this should happen in the parser?
-                for i, item in enumerate(raw_check_meas.data_source.item_info):
-                    fmt = item.item_format
-                    div = item.divisor
-                    col = raw_check_data.iloc[:, i]
-                    if fmt == "I":
-                        raw_check_data.iloc[:, i] = col.astype(int) / int(div)
-                    elif fmt == "F":
-                        raw_check_data.iloc[:, i] = col.astype(np.float32) / float(div)
-                    elif fmt == "D":
-                        if raw_check_data.iloc[:, i].dtype != pd.Timestamp:
-                            if date_format == "mowsecs":
-                                raw_check_data.iloc[
-                                    :, i
-                                ] = utils.mowsecs_to_datetime_index(col)
-                            else:
-                                raw_check_data.iloc[:, i] = pd.to_datetime(col)
-                    elif fmt == "S":
-                        raw_check_data.iloc[:, i] = col.astype(str)
-
-            if not raw_check_data.empty:
-                check_data["Raw"] = raw_check_data[check_item_name]
-                check_data["Value"] = check_data["Raw"]
-                check_data["Recorder Time"] = raw_check_data["Recorder Time"]
-                check_data["Comment"] = raw_check_data["Comment"]
-                check_data["Source"] = "HTP"
-                check_data["QC"] = True
-        return check_data
+        frame, _ = self._read_check(site, measurement, from_date, to_date)
+        return frame.data
 
     @ClassLogger  # type: ignore
     def load_data(
         self,
         from_date: str | pd.Timestamp | None = None,
         to_date: str | pd.Timestamp | None = None,
+        *,
+        quality: bool = False,
+        check: bool = True,
     ):
         """Read the run's own data from the provider, and store it.
 
         This is the step the old constructor did on its own. It is separate now,
         so a Processor can be built without a server (for testing and such).
 
-        For now this loads the standard series only. Quality and check data are
-        still being moved across to the provider.
-
         Parameters
         ----------
         from_date, to_date : str or pd.Timestamp, optional
             Default to the run's dates.
+        quality : bool, optional
+            Also read the existing quality series. Off by default, as it was in
+            the old Processor: a first run has none.
+        check : bool, optional
+            Also read check data, if the run has a ``check_measurement_name``.
+            A run without one (soil moisture, say) has no check data to read, so
+            this does nothing for it.
 
         Notes
         -----
         Besides ``standard_data``, this sets ``standard_item_info`` from what the
         provider said about the series (when it found some), ``standard_origin``
         (where the data came from, found or not), and, if the run had no
-        frequency and one was inferred, ``frequency``. If the provider fails,
+        frequency and one was inferred, ``frequency``.
+
+        For check data it sets ``check_data``, ``check_item_info`` (the check
+        value's own item), the item names the XML export needs, and
+        ``check_origin``. Quality sets ``quality_data`` and ``quality_origin``.
+
+        Everything is read before anything is stored, so if the provider fails
         nothing is changed. Calling it again replaces what was loaded before.
         """
         frame, standard = self._read_standard(None, None, from_date, to_date)
+        quality_result = (
+            self._read_quality(None, None, from_date, to_date) if quality else None
+        )
+        read_check = check and self._check_measurement_name is not None
+        check_result = (
+            self._read_check(None, None, from_date, to_date) if read_check else None
+        )
 
+        # Every read worked. Now store.
         self._standard_data = frame.data
         if self._frequency is None and frame.frequency is not None:
             self._frequency = frame.frequency
@@ -889,6 +689,21 @@ class Processor:
                     "number_format",
                 )
             }
+
+        if quality_result is not None:
+            quality_frame, quality_read = quality_result
+            self._quality_data = quality_frame.data
+            self.quality_origin = quality_read.metadata.get("origin")
+
+        if check_result is not None:
+            check_frame, check_read = check_result
+            self._check_data = check_frame.data
+            self.check_origin = check_read.metadata.get("origin")
+            # An empty read carries only the origin: nothing to describe.
+            if check_frame.item_info is not None:
+                self.check_item_info = check_frame.item_info
+                self._check_data_format_titles = check_frame.item_names
+                self.check_data_source_info["item_format"] = check_frame.item_format
 
     @ClassLogger
     def add_standard(self, extra_standard):

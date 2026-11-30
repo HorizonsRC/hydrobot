@@ -14,14 +14,28 @@ import numpy as np
 import pandas as pd
 
 from hydrobot import utils
-from hydrobot.processors.frames import EMPTY_STANDARD_DATA
-from hydrobot.providers.types import StandardData
+from hydrobot.processors.frames import (
+    EMPTY_STANDARD_DATA,
+    EMPTY_QUALITY_DATA,
+    EMPTY_CHECK_DATA,
+)
+from hydrobot.providers.types import StandardData, QualityData, CheckData
 
 # Codes for the processing issues raised while importing. They are kept as
 # they were in the old Processor so that existing issue reports read
 # the same.
 NO_DATA_CODE = "MSD"
+NO_QUALITY_CODE = "MQD"
+NO_CHECK_CODE = "MCD"
 FREQUENCY_CODE = "IRR"
+# New: a check's "Recorder Time" is far from the time the check was recorded.
+RECORDER_TIME_CODE = "RTM"
+
+# How far a check's Recorder Time may be from the check's own time before it is
+# reported. Recorder Time is the logger's clock at the check, so a few hours of
+# drift is plausible. Real data has been found 65 years out (1957). A day is
+# deliberately loose: the aim is to catch nonsense, not clock drift.
+RECORDER_TIME_TOLERANCE = pd.Timedelta(days=1)
 
 
 @dataclass(frozen=True)
@@ -145,3 +159,157 @@ def standard_frame(
     frame["Raw"] = values.iloc[:, 0]
     frame["Value"] = frame["Raw"]
     return StandardFrame(frame, used, notes)
+
+@dataclass(frozen=True)
+class QualityFrame:
+    """A quality series ready to process, plus what happened building it."""
+
+    data: pd.DataFrame
+    notes: list[Note] = field(default_factory=list)
+
+
+def quality_frame(quality: QualityData) -> QualityFrame:
+    """Build the quality frame (``Raw``, ``Value``, ...) from a provider read.
+
+    The provider hands over one column of integer quality codes. ``Raw`` is
+    what the server held and ``Value`` starts out equal to it.
+
+    An empty read is normal (nothing has been processed yet) and gives an empty
+    frame. It is still reported, as it always has been, so the analyst can see
+    that no existing quality was found. The request URL is included so they can
+    paste it into a browser.
+
+    Parameters
+    ----------
+    quality : QualityData
+        What ``provider.get_quality`` returned.
+    """
+    if quality.data.empty:
+        origin = quality.metadata.get("origin", {})
+        note = Note(
+            comment=(
+                "No quality data found within specified date range. "
+                f"Request: {origin.get('request_url', 'unknown request')}"
+            ),
+            message_type="error",
+            code=NO_QUALITY_CODE,
+            series_type="Quality",
+            start_time=origin.get("from_date"),
+            end_time=origin.get("to_date"),
+        )
+        return QualityFrame(EMPTY_QUALITY_DATA.copy(), [note])
+
+    frame = EMPTY_QUALITY_DATA.copy()
+    frame["Raw"] = quality.data.iloc[:, 0]
+    frame["Value"] = frame["Raw"]
+    return QualityFrame(frame)
+
+
+@dataclass(frozen=True)
+class CheckFrame:
+    """A check series ready to process, plus what the provider said about it."""
+
+    data: pd.DataFrame
+    # The check item's own ItemInfo (item_name, item_format, divisor, units,
+    # number_format). None if there was no data, so there is nothing to describe.
+    item_info: dict | None = None
+    # The names of ALL the items, in column order. The XML export needs these to
+    # tell a 3-item check series from a 4-item one.
+    item_names: list[str] = field(default_factory=list)
+    # The data source's own item format, e.g. "45".
+    item_format: str | None = None
+    notes: list[Note] = field(default_factory=list)
+
+
+def check_frame(check: CheckData, *, item_name: str) -> CheckFrame:
+    """Build the check frame from a provider read.
+
+    The provider has typed and scaled every column and named it by item, so
+    columns are picked BY NAME and nothing is converted. (The old Processor
+    converted here, a second time, and paired items with columns by position.)
+
+    ``Source`` is the provider's own ``source_tag`` (it used to be hard-coded
+    as ``"HTP"``). ``QC`` starts out True for every check.
+
+    ``Recorder Time`` is passed through untouched. A record whose Recorder Time
+    is more than ``RECORDER_TIME_TOLERANCE`` from its own time gets a warning
+    note, since live data has been found a long way out. The value is not
+    changed.
+
+    An empty read gives an empty frame and an error note, as for the other series.
+
+    Parameters
+    ----------
+    check : CheckData
+        What ``provider.get_check`` returned.
+    item_name : str
+        The column holding the check value, e.g. ``"Check Pressure"``.
+
+    Raises
+    ------
+    ValueError
+        If data came back but has no column called ``item_name``, ``Recorder
+        Time`` or ``Comment``. The run config names the check measurement
+        exactly, so a column that isn't there means the configuration and the
+        server disagree, and guessing another column risks processing the wrong
+        numbers.
+    """
+    origin = check.metadata.get("origin", {})
+    if check.data.empty:
+        note = Note(
+            comment=(
+                "No check data found within specified date range. "
+                f"Request: {origin.get('request_url', 'unknown request')}"
+            ),
+            message_type="error",
+            code=NO_CHECK_CODE,
+            series_type="CheckSeries",
+            start_time=origin.get("from_date"),
+            end_time=origin.get("to_date"),
+        )
+        return CheckFrame(EMPTY_CHECK_DATA.copy(), notes=[note])
+
+    wanted = [item_name, "Recorder Time", "Comment"]
+    missing = [name for name in wanted if name not in check.data.columns]
+    if missing:
+        raise ValueError(
+            f"The check data has no column(s) {missing}. It has "
+            f"{list(check.data.columns)}. Request: "
+            f"{origin.get('request_url', 'unknown request')}"
+        )
+
+    items = check.metadata["items"]
+    item_info = dict(next(item for item in items if item["item_name"] == item_name))
+
+    frame = EMPTY_CHECK_DATA.copy()
+    frame["Raw"] = check.data[item_name]
+    frame["Value"] = frame["Raw"]
+    frame["Recorder Time"] = check.data["Recorder Time"]
+    frame["Comment"] = check.data["Comment"]
+    frame["Source"] = origin.get("source_tag", "")
+    frame["QC"] = True
+
+    notes = []
+    recorder_time = pd.Series(frame["Recorder Time"].to_numpy(), index=frame.index)
+    drift = (recorder_time - frame.index.to_series()).abs()
+    for when in drift.index[drift > RECORDER_TIME_TOLERANCE]:
+        notes.append(
+            Note(
+                comment=(
+                    f"Recorder Time {recorder_time[when]} is far from the check "
+                    f"time {when}. It is passed through unchanged; do not trust it."
+                ),
+                message_type="warning",
+                code=RECORDER_TIME_CODE,
+                series_type="CheckSeries",
+                start_time=when,
+                end_time=when,
+            )
+        )
+    return CheckFrame(
+        frame,
+        item_info=item_info,
+        item_names=[item["item_name"] for item in items],
+        item_format=check.metadata.get("item_format"),
+        notes=notes,
+    )
