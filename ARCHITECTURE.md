@@ -340,9 +340,9 @@ Success paths (`--days 400 --show 3`):
 Decisions: `Processor(run_config, provider)`; `depth` becomes `layer`; no parity with
 the old constructor. Plan, in slices:
 
-1. Constructor and `import_standard` **(done, below)**; then `import_quality`; then
-   `import_check` (all via the provider; drop the second divisor division and the
-   positional `item_info` loop).
+1. Constructor and `import_standard`, `import_quality`, `import_check` **(all done,
+   below)**, all via the provider (the second divisor division and the positional
+   `item_info` loop are gone).
 2. `rf_processor` and `do_processor`.
 3. Delete the `data_sources.py` match blocks and the depth parts of `tasks.py`.
 4. Processor tests against a fake provider, replacing the live-server ones
@@ -380,17 +380,51 @@ issues. `frames.py` holds the `EMPTY_*` frames (re-exported from `processor.py`)
   warning, not a crash; `defaults` and `interval_dict` default to `{}` (they were
   `None`); the old `from_config_yaml`-style classmethods are removed.
 
-**Broken until later slices** (they read `_base_url`, `_standard_hts_filename` and
-`_check_hts_filename`, which the Processor no longer has): `import_quality`,
-`import_check`, `get_measurement_dataframe`, `interpolate_depth_profiles`,
+**Quality and check (done).** Same pattern: the pure half is `quality_frame` and
+`check_frame` in `importing.py`; the Processor asks (`_read_quality`, `_read_check`)
+and reports the notes as issues.
+- `import_quality(site, measurement, from_date, to_date)` and `import_check(...)` READ
+  and RETURN, storing nothing, like `import_standard`. The old keyword arguments
+  (`*_hts_filename`, `base_url`, `*_data_source_name`, the frame to fill) are gone.
+  `import_check` has NO fallback measurement: with none given and none in the run
+  config it raises `ValueError`. The check value's item is the name before the `[`.
+- `load_data(from_date, to_date, *, quality=False, check=True)` stores them. Quality
+  is off by default (the old `fetch_quality` default). Check is read only if the run
+  has a `check_measurement_name` (the rule proposed in the layered-check note below,
+  now in force, **still unconfirmed**). EVERYTHING is read before anything is
+  stored, so a failed read leaves the Processor untouched.
+- What `load_data` sets for check: `check_data`, `check_item_info` (the check
+  value's own item, found BY NAME, not position 0), `_check_data_format_titles` (all
+  item names in column order; the XML export needs them to tell 3 tems from 4),
+  `check_data_source_info["item_format"]` and `check_origin`. For quality:
+  `quality_data` and `quality_origin`. An empty read stores the empty frame and
+  leaves the item descriptions alone.
+- Empty reads are still reported as errors with the request URL, as before: quality
+  `MQD`, check `MCD`. (An empty QUALITY read is normal on a first run, so the
+  `MQD` "error" is noisy there. Kept so issue reports read as they always did;
+  downgrade to `info` if analysts find it alarming.)
+- Check values are `float64`, not `float32`. `Source` is the provider's `source_tag`
+  (it was hard-coded `"HTP"`). Missing `Recorder Time` or `Comment` columns, or the
+  check item column, raise `ValueError` naming what the data does have.
+- Tests: `test_import_quality_and_check.py` (Processor, fake provider),
+  `test_importing.py` (pure), and `test_with_horizons_provider.py` checks the fake
+  quality and check data equal to what the REAL provider returns for the same XML.
+
+**Still broken until later slices** (they read `_base_url`, `_standard_hts_filename`
+and `_check_hts_filename`, which the Processor no longer has):
+`get_measurement_dataframe`, `interpolate_depth_profiles`,
 `set_check_item_info_from_parameters`, and the properties `base_url`,
 `standard_hts_filename`, `check_hts_filename`. `rf_processor` and `do_processor`
-override or call methods that changed.
+override or call methods that changed (their `import_quality` / `import_check` calls
+use the old arguments). Note that `get_measurement_dataframe` is used by
+`horizons_source.soe_check_data` and by the AP, WT and DO template scripts, so those
+templates cannot run until it has a provider-based replacement.
 
-**`Recorder Time` (for `import_check`).** It is used: copied into check data and
-exported to XML. Pass it through untouched, and have the Processor report a warning
-(`report_processing_issue`) when it is implausibly far from the check's own time (one
-live record says 1957). Whurl stays generic.
+**`Recorder Time` (for `import_check`) (done).** It is used: copied into check data and
+exported to XML. It is passed through untouched, and `check_frame` reports a warning
+(code `RTM`, one per record) when it is more than `RECORDER_TIME_TOLERANCE` (one
+day, **a guess: adjust**) from the check's own time (one live record says 1957).
+Whurl stays generic.
 
 **Check data for layered runs.** It is interpolated from a depth profile, which
 currently sits in Excel until an analyst uploads it to Hilltop. Open: hydrobot

@@ -16,13 +16,33 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from hydrobot.processors.frames import EMPTY_STANDARD_DATA
+from hydrobot.processors.frames import (
+    EMPTY_STANDARD_DATA,
+    EMPTY_CHECK_DATA,
+    EMPTY_QUALITY_DATA,
+)
 from hydrobot.processors.importing import (
     FREQUENCY_CODE,
+    NO_CHECK_CODE,
     NO_DATA_CODE,
+    NO_QUALITY_CODE,
+    RECORDER_TIME_CODE,
+    check_frame,
+    quality_frame,
     standard_frame,
 )
-from tests.fake_provider import MEASUREMENT, empty_standard, make_origin, make_standard
+from hydrobot.providers.types import CheckData
+from tests.fake_provider import (
+    CHECK_ITEM,
+    MEASUREMENT,
+    empty_check,
+    empty_quality,
+    empty_standard,
+    make_check,
+    make_origin,
+    make_quality,
+    make_standard,
+)
 
 
 def build(standard, *, frequency=None, infer_frequency=True):
@@ -294,3 +314,236 @@ def test_the_regularised_index_has_that_spacing(frequency):
 
     gaps = result.data.index.to_series().diff().dropna()
     assert (gaps == pd.Timedelta(frequency)).all()
+
+
+class TestTheQualityFrame:
+    """The Quality Frame."""
+
+    def test_it_has_the_columns_the_rest_of_the_processor_expects(self):
+        """It has the columns the rest of the processor expects."""
+        result = quality_frame(make_quality([600, 500]))
+
+        assert list(result.data.columns) == list(EMPTY_QUALITY_DATA.columns)
+
+    def test_the_index_is_called_time(self):
+        """The index is called time."""
+        result = quality_frame(make_quality([600, 500]))
+
+        assert list(result.data.columns) == list(EMPTY_QUALITY_DATA.columns)
+
+    def test_the_index_is_called_time(self):
+        """The index is called time."""
+        result = quality_frame(make_quality([600, 500]))
+
+        assert result.data.index.name == "Time"
+        assert isinstance(result.data.index, pd.DatetimeIndex)
+
+    def test_raw_and_value_hold_the_codes_as_integers(self):
+        """Raw and value hold the codes as integers."""
+        result = quality_frame(make_quality([600, 500, 400]))
+
+        assert list(result.data["Raw"]) == [600, 500, 400]
+        assert list(result.data["Value"]) == [600, 500, 400]
+        assert pd.api.types.is_integer_dtype(result.data["Raw"])
+
+    def test_each_code_keeps_its_own_time(self):
+        """Each code keeps its own time."""
+        result = quality_frame(make_quality([500, 600], start="2025-01-01 00:00"))
+
+        assert list(result.data.index) == [
+            pd.Timestamp("2025-01-01 00:00"),
+            pd.Timestamp("2025-01-01 00:30"),
+        ]
+
+    def test_a_good_read_has_nothing_to_report(self):
+        """A good read has nothing to report."""
+        assert quality_frame(make_quality([600])).notes == []
+
+    def test_no_quality_gives_an_empty_frame_and_an_error_note(self):
+        """No quality gives an empty frame and an error note."""
+        result = quality_frame(empty_quality())
+
+        assert result.data.empty
+        assert list(result.data.columns) == list(EMPTY_QUALITY_DATA.columns)
+        (note,) = result.notes
+        assert note.code == NO_QUALITY_CODE
+        assert note.message_type == "error"
+        assert note.series_type == "Quality"
+
+    def test_the_note_carries_the_request_url(self):
+        """The note carries the request url."""
+        origin = make_origin(request_url="http://example.invalid/q?x=1")
+
+        (note,) = quality_frame(empty_quality(origin)).notes
+
+        assert "http://example.invalid/q?x=1" in note.comment
+
+
+ROWS = [
+    ("2025-01-01 09:00", 1009.0, "2025-01-01 09:01", "first check"),
+    ("2025-02-01 09:00", 1010.5, "2025-02-01 09:02", ""),
+]
+
+class TestTheCheckFrame:
+    """The check frame."""
+
+    def test_it_has_the_columns_the_rest_of_the_processor_expects(self):
+        """It has the columns the rest of the processor expects."""
+        result = check_frame(make_check(ROWS), item_name=CHECK_ITEM)
+
+        assert list(result.data.columns) == list(EMPTY_CHECK_DATA.columns)
+
+    def test_the_index_is_called_time(self):
+        """The index is called time."""
+        result = check_frame(make_check(ROWS), item_name=CHECK_ITEM)
+
+        assert result.data.index.name == "Time"
+        assert isinstance(result.data.index, pd.DatetimeIndex)
+
+    def test_the_check_value_is_picked_by_name_and_kept_as_float64(self):
+        """The check value is picked by name and kept as float64."""
+        result = check_frame(make_check(ROWS), item_name=CHECK_ITEM)
+
+        assert list(result.data["Raw"]) == [1009.0, 1010.5]
+        assert result.data["Raw"].dtype == np.float64
+
+    def test_value_starts_out_equal_to_raw(self):
+        """Value starts out equal to raw."""
+        result = check_frame(make_check(ROWS), item_name=CHECK_ITEM)
+
+        assert result.data["Value"].equals(result.data["Raw"])
+
+    def test_recorder_time_and_comment_are_passed_through(self):
+        """Recorder time and comment are passed through."""
+        result = check_frame(make_check(ROWS), item_name=CHECK_ITEM)
+
+        assert result.data["Recorder Time"].iloc[0] == pd.Timestamp("2025-01-01 09:01")
+        assert result.data["Comment"].iloc[0] == "first check"
+        assert pd.isna(result.data["Comment"].iloc[1])
+
+    def test_source_is_the_providers_source_tag(self):
+        """Source is the provider's source tag."""
+        check = make_check(ROWS, origin=make_origin(source_tag="XYZ"))
+
+        result = check_frame(check, item_name=CHECK_ITEM)
+
+        assert set(result.data["Source"]) == {"XYZ"}
+
+    def test_every_check_starts_out_with_qc_true(self):
+        """Every check starts out with qc true."""
+        result = check_frame(make_check(ROWS), item_name=CHECK_ITEM)
+
+        assert result.data["QC"].all()
+
+    def test_the_item_info_is_the_check_items_own(self):
+        # The fixture lists ItemInfo as 1, 3, 2, so this fails if items are
+        # paired with columns by position or by XML order.
+        """The item info is the check item's own."""
+        result = check_frame(make_check(ROWS), item_name=CHECK_ITEM)
+
+        assert result.item_info == {
+            "item_name": CHECK_ITEM,
+            "item_format": "F",
+            "divisor": 1,
+            "units": "hPa",
+            "number_format": "####.#",
+        }
+
+    def test_the_item_names_are_in_column_order(self):
+        """The item names are in column order."""
+        result = check_frame(make_check(ROWS), item_name=CHECK_ITEM)
+
+        assert result.item_names == [CHECK_ITEM, "Recorder Time", "Comment"]
+
+    def test_the_data_sources_item_format_is_passed_on(self):
+        """The data source's item format is passed on."""
+        result = check_frame(make_check(ROWS), item_name=CHECK_ITEM)
+
+        assert result.item_format == "45"
+
+    def test_a_good_read_has_nothing_to_report(self):
+        """A good read has nothing to report."""
+        assert check_frame(make_check(ROWS), item_name=CHECK_ITEM).notes == []
+
+    def test_a_missing_item_raises_and_says_what_there_is(self):
+        """A missing item raises and says what there is."""
+        check = make_check(ROWS, item="Some Other Item")
+
+        with pytest.raises(ValueError, match="Some Other Item") as error:
+            check_frame(check, item_name=CHECK_ITEM)
+
+        assert CHECK_ITEM in str(error.value)
+
+    def test_a_missing_comment_column_raises(self):
+        """A missing comment column raises."""
+        check = make_check(ROWS)
+        stripped = CheckData(
+            data=check.data.drop(columns=["Comment"]), metadata=check.metadata
+        )
+
+        with pytest.raises(ValueError, match="Comment"):
+            check_frame(stripped, item_name=CHECK_ITEM)
+
+    def test_no_check_data_gives_an_empty_frame_and_an_error_note(self):
+        """No check data gives an empty frame and an error note."""
+        result = check_frame(empty_check(), item_name=CHECK_ITEM)
+
+        assert result.data.empty
+        assert list(result.data.columns) == list(EMPTY_CHECK_DATA.columns)
+        assert result.item_info is None
+        (note,) = result.notes
+        assert note.code == NO_CHECK_CODE
+        assert note.message_type == "error"
+
+    def test_the_empty_note_carries_the_request_url(self):
+        """The empty note carries the request url."""
+        origin = make_origin(request_url="http://example.invalid/c?x=1")
+
+        (note,) = check_frame(empty_check(origin), item_name=CHECK_ITEM).notes
+
+        assert "http://example.invalid/c?x=1" in note.comment
+
+
+class TestAnImplausibleRecorderTime:
+    # One live record has a Recorder Time of 1957 for a check made in 2025.
+    # Nothing downstream may trust it blindly, so it is reported.
+    """An implausible recorder time."""
+
+    BAD = ("2025-10-22 11:09", 1009.0, "1957-10-14 14:34", "")
+
+    def test_it_is_reported_as_a_warning_at_the_checks_time(self):
+        """It is reported as a warning at the check's time."""
+        result = check_frame(make_check([self.BAD]), item_name=CHECK_ITEM)
+
+        (note,) = result.notes
+        assert note.code == RECORDER_TIME_CODE
+        assert note.message_type == "warning"
+        assert note.start_time == pd.Timestamp("2025-10-22 11:09")
+
+    def test_the_note_says_what_the_bad_time_was(self):
+        """The note says what the bad time was."""
+        result = check_frame(make_check([self.BAD]), item_name=CHECK_ITEM)
+
+        assert "1957-10-14" in result.notes[0].comment
+
+    def test_the_value_is_left_exactly_as_it_was(self):
+        """The value is left exactly as it was."""
+        result = check_frame(make_check([self.BAD]), item_name=CHECK_ITEM)
+
+        assert result.data["Recorder Time"].iloc[0] ==  pd.Timestamp("1957-10-14 14:34")
+
+    def test_only_the_bad_record_is_reported(self):
+        """Only the bad record is reported."""
+        rows = [ROWS[0], self.BAD, ROWS[1]]
+
+        result = check_frame(make_check(rows), item_name=CHECK_ITEM)
+
+        assert len(result.notes) == 1
+
+    def test_a_few_hours_of_clock_drift_is_not_reported(self):
+        """A few hours of clock drift is not reported."""
+        drifted = ("2025-01-01 09:00", 1009.0, "2025-01-01 15:00", "")
+
+        result = check_frame(make_check([drifted]), item_name=CHECK_ITEM)
+
+        assert result.notes == []

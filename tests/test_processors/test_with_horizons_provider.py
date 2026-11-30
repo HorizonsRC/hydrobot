@@ -13,6 +13,7 @@ the HTTP client underneath it, and the fake client returns responses that are:
 So the whole chain, from a Hilltop XML document to the Processor's frame, is
 real except for the network.
 """
+
 from datetime import datetime
 
 import pandas as pd
@@ -25,8 +26,14 @@ from hydrobot.processors.processor import Processor
 from hydrobot.providers.horizons import HorizonsProvider, HorizonsProviderConfig
 from hydrobot.providers.types import DataProviderError
 from tests.fake_provider import (
+    CHECK_ITEM,
+    CHECK_MEASUREMENT,
     MEASUREMENT,
     SITE,
+    make_check,
+    make_check_xml,
+    make_quality,
+    make_quality_xml,
     make_run_config,
     make_standard,
     make_xml,
@@ -336,7 +343,6 @@ class TestWhenTheNameIsWrong:
         with pytest.raises(DataProviderError, match="Something Else"):
             processor.load_data()
 
-
     def test_nothing_is_stored(self):
         """Nothing is stored."""
         xml = make_xml([1.0, 2.0, 3.0], measurement="Something Else")
@@ -351,3 +357,76 @@ class TestWhenTheNameIsWrong:
 
         assert processor.standard_data.empty
         assert processor.standard_origin is None
+
+class FakeCheckHilltopClient(FakeHilltopClient):
+    """The same fake client, pointed at the check HTS."""
+
+    hts_endpoint = "HydrobotCheckData.hts"
+
+
+class TestTheQualityAndCheckFakesMatchTheRealProvider:
+    """The same, for quality and check data."""
+
+    ROWS = [
+        ("2025-01-01 00:20", 1009.0, "2025-01-01 00:21", "first check"),
+        ("2025-01-01 00:50", 1010.5, "2025-01-01 00:51", ""),
+    ]
+
+    def real_quality(self):
+        """Quality through the real provider."""
+        client = FakeHilltopClient(xml=make_quality_xml([600, 500, 400]))
+        return provider_with(client).get_quality(SITE, MEASUREMENT, FROM, TO)
+
+    def real_check(self):
+        """Check data through the real provider."""
+        provider = provider_with(FakeHilltopClient(xml=make_xml([1.0])))
+        provider.check_client.close()
+        provider.check_client = FakeCheckHilltopClient(xml=make_check_xml(self.ROWS))
+        return provider.get_check(SITE, CHECK_MEASUREMENT, FROM, TO)
+
+    def test_the_quality_data_is_identical(self):
+        """The quality data is identical."""
+        pd.testing.assert_frame_equal(
+            self.real_quality().data, make_quality([600, 500, 400]).data
+        )
+
+    def test_the_quality_metadata_has_the_same_keys(self):
+        """The quality metadata has the same keys."""
+        real, fake = self.real_quality(), make_quality([600, 500, 400])
+
+        assert set(real.metadata) == set(fake.metadata)
+        assert set(real.metadata["origin"]) == set(fake.metadata["origin"])
+
+    def test_the_check_data_is_identical(self):
+        """The check data is identical."""
+        pd.testing.assert_frame_equal(
+            self.real_check().data, make_check(self.ROWS).data
+        )
+
+    def test_the_check_metadata_is_identical(self):
+        """The check metadata is identical, apart from where it was read."""
+        real, fake = self.real_check(), make_check(self.ROWS)
+
+        assert set(real.metadata) == set(fake.metadata)
+        assert set(real.metadata["origin"]) == set(fake.metadata["origin"])
+        assert real.metadata["items"] == fake.metadata["items"]
+        assert real.metadata["item_format"] == fake.metadata["item_format"]
+
+    def test_the_processor_loads_check_data_through_the_real_provider(self):
+        """The processor loads check data through the real provider."""
+        provider = provider_with(FakeHilltopClient(xml=make_xml([1000.0, 1001.0])))
+        provider.check_client.close()
+        provider.check_client = FakeCheckHilltopClient(xml=make_check_xml(self.ROWS))
+        config = make_run_config(check_measurement_name=CHECK_MEASUREMENT)
+        processor = Processor(config, provider)
+
+        processor.load_data()
+
+        assert list(processor.check_data["Raw"]) == [1009.0, 1010.5]
+        assert processor.check_item_info["item_name"] == CHECK_ITEM
+        assert processor.check_item_info["item_name"] == "hPa"
+        # The provider's own tag, not a hard-coded one.
+        assert set(processor.check_data["Source"]) == {
+            processor.check_origin["source_tag"]
+        }
+

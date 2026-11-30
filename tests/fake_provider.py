@@ -171,6 +171,212 @@ def empty_standard(origin: dict | None = None) -> StandardData:
     )
 
 
+# A real quality response, cut down. Note the values arrive as TEXT from whurl;
+# the real provider turns them into integers, so make_quality does too.
+_QUALITY_XML = """<?xml version="1.0" ?>
+<Hilltop>
+    <Agency>Test Council</Agency>
+    <Measurement SiteName="{site}">
+        <DataSource Name="{measurement}" NumItems="1">
+            <TSType>StdQualSeries</TSType>
+            <DataType>SimpleTimeSeries</DataType>
+            <Interpolation>Event</Interpolation>
+            <ItemInfo ItemNumber="1">
+                <ItemName>{measurement}</ItemName>
+                <ItemFormat>S</ItemFormat>
+                <Divisor>1</Divisor>
+                <Units></Units>
+                <Format>$$$</Format>
+            </ItemInfo>
+        </DataSource>
+        <Data DateFormat="Calendar" NumItems="1">
+{entries}
+        </Data>
+    </Measurement>
+</Hilltop>
+"""
+
+# A real check response, cut down. Look at the ItemInfo order: 1, 3, 2 (Comment
+# before Recorder Time), as real responses have it, though the data columns come
+# out in item-number order. See ARCHITECTURE.md section 7.
+_CHECK_XML = """<?xml version="1.0" ?>
+<Hilltop>
+    <Agency>Test Council</Agency>
+    <Measurement SiteName="{site}">
+        <DataSource Name="{measurement}" NumItems="3">
+            <TSType>CheckSeries</TSType>
+            <DataType>SimpleTimeSeries</DataType>
+            <Interpolation>Discrete</Interpolation>
+            <ItemFormat>45</ItemFormat>
+            <ItemInfo ItemNumber="1">
+                <ItemName>{item}</ItemName>
+                <ItemFormat>F</ItemFormat>
+                <Divisor>1</Divisor>
+                <Units></Units>
+                <Format>####.#</Format>
+            </ItemInfo>
+            <ItemInfo ItemNumber="3">
+                <ItemName>Comment</ItemName>
+                <ItemFormat>S</ItemFormat>
+                <Divisor>1</Divisor>
+                <Units></Units>
+                <Format>###</Format>
+            </ItemInfo>
+            <ItemInfo ItemNumber="2">
+                <ItemName>Recorder Time</ItemName>
+                <ItemFormat>D</ItemFormat>
+                <Divisor>1</Divisor>
+                <Units></Units>
+                <Format>##.#</Format>
+            </ItemInfo>
+        </DataSource>
+        <Data DateFormat="Calendar" NumItems="3">
+{entries}
+        </Data>
+    </Measurement>
+</Hilltop>
+"""
+
+CHECK_ITEM = "Check Pressure"
+CHECK_MEASUREMENT = f"{CHECK_ITEM} [{MEASUREMENT}]"
+
+
+def make_quality_xml(
+    codes: list[int],
+    *,
+    start: str = "2025-01-01 00:00",
+    step_minutes: int = 30,
+) -> str:
+    """Build the XML a Hilltop server would send for a quality series.
+
+    ``codes`` are the quality codes, one every ``step_minutes`` from ``start``.
+    """
+    first = datetime.fromisoformat(start)
+    entries = ""
+    for position, code in enumerate(codes):
+        when = (first + timedelta(minutes=step_minutes * position)).strftime(
+            "%Y-%m-%dT%H:%M:%S"
+        )
+        entries += f"           <E><T>{when}</T><I1>{code}</I1></E>\n"
+    return _QUALITY_XML.format(site=SITE, measurement=MEASUREMENT, entries=entries)
+
+
+def make_quality(
+    codes: list[int],
+    *,
+    origin: dict | None = None,
+    **xml_options,
+) -> QualityData:
+    """Build a ``QualityData`` the way the real provider would return it.
+
+    The readings are described as ``make_quality_xml`` (which takes the same
+    options), then run through whurl's real parser, then the integer conversion
+    the real ``get_quality`` does.
+    """
+    xml = make_quality_xml(codes, **xml_options)
+    found = GetDataResponse.from_xml(xml).measurements[0]
+    return QualityData(
+        data = found.data.timeseries.astype(int),
+        metadata={
+            "origin": (
+                origin if origin is not None else make_origin(ts_type="StdQualSeries")
+            )
+        },
+    )
+
+
+def empty_quality(origin: dict | None = None) -> QualityData:
+    """What the real provider returns when there is no quality series."""
+    return QualityData(
+        data=pd.DataFrame(),
+        metadata={
+            "origin": (
+                origin if origin is not None else make_origin(ts_type="StdQualSeries")
+            )
+        },
+    )
+
+
+def mowsecs(when: str) -> int:
+    """Seconds since 1940-01-01: how Hilltop stores a date inside an item."""
+    return int((datetime.fromisoformat(when) - datetime(1940, 1, 1)).total_seconds())
+
+
+def make_check_xml(
+    rows: list[tuple[str, float, str, str]],
+    *,
+    item: str = CHECK_ITEM,
+    measurement: str = MEASUREMENT,
+) -> str:
+    """Build the XML a Hilltop server would send for a check series.
+
+    Each row is ``(check_time, value, recorder_time, comment)``, with times
+    written like ``"2025-01-01 09:00"``. A comment of ``""`` is a blank one.
+    """
+    entries = ""
+    for check_time, value, recorder_time, comment in rows:
+        when = datetime.fromisoformat(check_time).strftime("%Y-%m-%dT%H:%M:%S")
+        entries += (
+            f"          <E><T>{when}</T><I1>{value}</I1>"
+            f"<I2>{mowsecs(recorder_time)}</I2><I3>{comment}</I3></E>\n"
+        )
+    return _CHECK_XML.format(
+        site=SITE, measurement=measurement, item=item, entries=entries
+    )
+
+
+def make_check(
+    rows: list[tuple[str, float, str, str]],
+    *,
+    origin: dict | None = None,
+    **xml_options,
+) -> CheckData:
+    """Build a ``CheckData`` the way the real provider would return it.
+
+    The rows are described as ``make_check_xml`` (which takes the same options),
+    run through whurl's real parser, and the metadata is built the way the real
+    ``get_check`` builds it (items sorted into COLUMN order).
+    """
+    xml = make_check_xml(rows, **xml_options)
+    found = GetDataResponse.from_xml(xml).measurements[0]
+    items = sorted(found.data_source.item_info, key=lambda i: i.item_number)
+    return CheckData(
+        data=found.data.timeseries,
+        metadata={
+            "item_format": found.data_source.item_format,
+            "origin": (
+                origin
+                if origin is not None
+                else make_origin(ts_type="CheckSeries", hts="HydrobotCheckData.hts")
+            ),
+            "items": [
+                {
+                    "item_name": i.item_name,
+                    "item_format": i.item_format,
+                    "divisor": 1 if i.divisor is None else i.divisor,
+                    "units": i.units,
+                    "number_format": i.format,
+                }
+                for i in items
+            ],
+        },
+    )
+
+
+def empty_check(origin: dict | None = None) -> CheckData:
+    """What the real provider returns when there is no check data."""
+    return CheckData(
+        data=pd.DataFrame(),
+        metadata={
+            "origin": (
+                origin
+                if origin is not None
+                else make_origin(ts_type="CheckSeries", hts="HydrobotCheckData.hts")
+            )
+        },
+    )
+
+
 class FakeProvider:
     """A DataProvider with canned answers that records every call.
 
@@ -185,9 +391,18 @@ class FakeProvider:
         standard: StandardData | None = None,
         standard_error: Exception | None = None,
         standard_by_series: dict[tuple[str, str], StandardData] | None = None,
+        quality: QualityData | None = None,
+        quality_error: Exception | None = None,
+        check: CheckData | None = None,
+        check_error: Exception | None = None,
     ):
         self.standard = standard
+        self.quality = quality
+        self.check = check
+
         self.standard_error = standard_error
+        self.quality_error = quality_error
+        self.check_error = check_error
         # Answers for particular series, keyed by ``(site, measurement)``. A
         # series not listed here gets ``standard``. This is for the few things
         # that read a second series (companion or alternative sites).
@@ -228,12 +443,24 @@ class FakeProvider:
         return self.standard
 
     def get_quality(self, site, measurement, from_date, to_date) -> QualityData:
-        """Fail loudly: the Processor does not read quality yet."""
-        raise NotImplementedError("the Processor does not read quality data yet")
+        """Return the canned quality data, recording the question."""
+        self._check_open()
+        self.calls.append(("get_quality", site, measurement, from_date, to_date))
+        if self.quality_error is not None:
+            raise self.quality_error
+        if self.quality is None:
+            raise AssertionError("this test gave the FakeProvider no quality data")
+        return self.quality
 
     def get_check(self, site, measurement, from_date, to_date) -> CheckData:
-        """Fail loudly: the Processor does not read check data yet."""
-        raise NotImplementedError("the Processor does not read check data yet")
+        """Return the canned check data, recording the question."""
+        self._check_open()
+        self.calls.append(("get_check", site, measurement, from_date, to_date))
+        if self.check_error is not None:
+            raise self.check_error
+        if self.check is None:
+            raise AssertionError("this test gave the FakeProvider no check data")
+        return self.check
 
     def last_processed_time(self, site, measurement) -> datetime | None:
         """Fail loudly: only resolve() asks this, not the Processor."""

@@ -7,7 +7,8 @@ provider: horizons
 provider_params:
     base_url: http://hilltopdev.horizons.govt.nz/   # live server
     standard_hts_filename: RawLoggerNet.hts         # standard + quality data
-    check_hts_filename: HydrobotCheckData.hts       # check data
+    check_hts_filename: Survey123.hts       # check data
+    # check_hts_filename: Archive.hts       # check data
 
     # Only needed for last_processed_time. Leave these out to see the clear
     # "needs archive_base_url..." error instead.

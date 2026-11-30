@@ -107,3 +107,6 @@ ENV/
 
 # Output files
 prototypes/tasks_copy/output_dump/
+scripts/*.txt
+scripts/*.xlsx
+scripts/*.yaml
