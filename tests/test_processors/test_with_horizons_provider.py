@@ -424,7 +424,7 @@ class TestTheQualityAndCheckFakesMatchTheRealProvider:
 
         assert list(processor.check_data["Raw"]) == [1009.0, 1010.5]
         assert processor.check_item_info["item_name"] == CHECK_ITEM
-        assert processor.check_item_info["item_name"] == "hPa"
+        assert processor.check_item_info["units"] == "hPa"
         # The provider's own tag, not a hard-coded one.
         assert set(processor.check_data["Source"]) == {
             processor.check_origin["source_tag"]

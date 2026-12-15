@@ -1,5 +1,4 @@
 """Processor class."""
-from sqlalchemy.sql.operators import from_
 
 import copy
 import dataclasses

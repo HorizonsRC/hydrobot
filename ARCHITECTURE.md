@@ -395,7 +395,7 @@ and reports the notes as issues.
   stored, so a failed read leaves the Processor untouched.
 - What `load_data` sets for check: `check_data`, `check_item_info` (the check
   value's own item, found BY NAME, not position 0), `_check_data_format_titles` (all
-  item names in column order; the XML export needs them to tell 3 tems from 4),
+  item names in column order; the XML export needs them to tell 3 items from 4),
   `check_data_source_info["item_format"]` and `check_origin`. For quality:
   `quality_data` and `quality_origin`. An empty read stores the empty frame and
   leaves the item descriptions alone.
@@ -408,7 +408,7 @@ and reports the notes as issues.
   check item column, raise `ValueError` naming what the data does have.
 - Tests: `test_import_quality_and_check.py` (Processor, fake provider),
   `test_importing.py` (pure), and `test_with_horizons_provider.py` checks the fake
-  quality and check data equal to what the REAL provider returns for the same XML.
+  quality and check data equal what the REAL provider returns for the same XML.
 
 **Still broken until later slices** (they read `_base_url`, `_standard_hts_filename`
 and `_check_hts_filename`, which the Processor no longer has):

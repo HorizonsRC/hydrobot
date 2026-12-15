@@ -212,7 +212,7 @@ _CHECK_XML = """<?xml version="1.0" ?>
                 <ItemName>{item}</ItemName>
                 <ItemFormat>F</ItemFormat>
                 <Divisor>1</Divisor>
-                <Units></Units>
+                <Units>hPa</Units>
                 <Format>####.#</Format>
             </ItemInfo>
             <ItemInfo ItemNumber="3">
@@ -227,7 +227,7 @@ _CHECK_XML = """<?xml version="1.0" ?>
                 <ItemFormat>D</ItemFormat>
                 <Divisor>1</Divisor>
                 <Units></Units>
-                <Format>##.#</Format>
+                <Format>#.##</Format>
             </ItemInfo>
         </DataSource>
         <Data DateFormat="Calendar" NumItems="3">

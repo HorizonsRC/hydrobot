@@ -1,4 +1,4 @@
-"""Tests for reading quality and check ata into a Processor.
+"""Tests for reading quality and check data into a Processor.
 
 HOW THESE TESTS WORK
 --------------------
@@ -6,7 +6,7 @@ They follow ``test_import_standard.py``. There are three methods:
 
 *   ``import_quality(...)`` and ``import_check(...)`` READ a series from the
     provider and RETURN it as a frame. They store nothing, so they can be used
-    for other series too (``rf_processor``) reads its historic check data this
+    for other series too ``rf_processor`` reads its historic check data this
     way).
 *   ``load_data()`` reads the run's OWN series and STORES them, with what the
     provider said about them (the check item descriptions the XML export needs).
@@ -14,7 +14,6 @@ They follow ``test_import_standard.py``. There are three methods:
 The provider is a FakeProvider (see tests/fake_provider.py). It records what it
 was asked, so these tests check the question as well as the answer.
 """
-from pandas.tests.util.test_deprecate_nonkeyword_arguments import i
 
 from datetime import datetime
 
@@ -45,7 +44,7 @@ ROWS = [
     ("2025-01-01 00:50", 1010.5, "2025-01-01 00:51", ""),
 ]
 START = datetime(2025, 1, 1, 0, 0)
-END=datetime(2025, 1, 1, 1, 0)
+END = datetime(2025, 1, 1, 1, 0)
 
 def build(*, check_measurement=CHECK_MEASUREMENT, **provider_options):
     """Return ``(processor, provider)`` for a run with a check measurement."""
@@ -173,7 +172,7 @@ class TestImportCheck:
 
     def test_the_check_item_is_named_by_the_measurement_asked_for(self):
         # No check_measurement_name in the run, and none needed: the caller names
-        # the measurement, and the check value is the item in from of "[".
+        # the measurement, and the check value is the item in front of "[".
         """The check item is named by the measurement asked for."""
         provider = FakeProvider(check=make_check(ROWS, item="Check Temp"))
         processor = Processor(make_run_config(), provider)
@@ -301,7 +300,7 @@ class TestLoadData:
 
         processor.load_data()
 
-        assert[call[0] for call in provider.calls] == ["get_standard"]
+        assert [call[0] for call in provider.calls] == ["get_standard"]
         assert processor.check_data.empty
 
     def test_check_can_be_switched_off(self):
@@ -323,7 +322,7 @@ class TestLoadData:
         assert "get_quality" not in [call[0] for call in provider.calls]
         assert processor.quality_data.empty
 
-    def test_quailty_is_stored_when_asked_for(self):
+    def test_quality_is_stored_when_asked_for(self):
         """Quality is stored when asked for."""
         origin = make_origin(ts_type="StdQualSeries", source_tag="QQQ")
         processor, _ = build(
@@ -348,7 +347,7 @@ class TestLoadData:
 
         assert processor.check_data.empty
         assert processor.check_item_info == before
-        assert processor._check_data_format_titels == []  # noqa: SLF001
+        assert processor._check_data_format_titles == []  # noqa: SLF001
         assert len(issues_with(processor, "MCD")) == 1
 
     def test_if_check_fails_nothing_is_stored(self):
@@ -365,6 +364,7 @@ class TestLoadData:
         assert processor.standard_origin is None
 
     def test_if_quality_fails_nothing_is_stored(self):
+        """If quality fails nothing is stored."""
         processor, _ = build(
             standard=make_standard([1000.0, 1001.0, 1002.0]),
             check=make_check(ROWS),

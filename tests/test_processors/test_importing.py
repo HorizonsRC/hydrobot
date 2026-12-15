@@ -17,9 +17,9 @@ import pandas as pd
 import pytest
 
 from hydrobot.processors.frames import (
-    EMPTY_STANDARD_DATA,
     EMPTY_CHECK_DATA,
     EMPTY_QUALITY_DATA,
+    EMPTY_STANDARD_DATA,
 )
 from hydrobot.processors.importing import (
     FREQUENCY_CODE,
@@ -321,12 +321,6 @@ class TestTheQualityFrame:
 
     def test_it_has_the_columns_the_rest_of_the_processor_expects(self):
         """It has the columns the rest of the processor expects."""
-        result = quality_frame(make_quality([600, 500]))
-
-        assert list(result.data.columns) == list(EMPTY_QUALITY_DATA.columns)
-
-    def test_the_index_is_called_time(self):
-        """The index is called time."""
         result = quality_frame(make_quality([600, 500]))
 
         assert list(result.data.columns) == list(EMPTY_QUALITY_DATA.columns)

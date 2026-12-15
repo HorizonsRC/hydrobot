@@ -15,11 +15,11 @@ import pandas as pd
 
 from hydrobot import utils
 from hydrobot.processors.frames import (
-    EMPTY_STANDARD_DATA,
-    EMPTY_QUALITY_DATA,
     EMPTY_CHECK_DATA,
+    EMPTY_QUALITY_DATA,
+    EMPTY_STANDARD_DATA,
 )
-from hydrobot.providers.types import StandardData, QualityData, CheckData
+from hydrobot.providers.types import CheckData, QualityData, StandardData
 
 # Codes for the processing issues raised while importing. They are kept as
 # they were in the old Processor so that existing issue reports read
