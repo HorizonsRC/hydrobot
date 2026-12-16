@@ -420,6 +420,28 @@ use the old arguments). Note that `get_measurement_dataframe` is used by
 `horizons_source.soe_check_data` and by the AP, WT and DO template scripts, so those
 templates cannot run until it has a provider-based replacement.
 
+**Processor from config (done).** `hydrobot/initialiser.py` is the glue the Processor
+must not contain (section 2). `initialise_from_yaml(path)` reads one YAML file, sets up
+Annalist (`configure_annalist`: `analyst_name` required, `logfile` and `format`
+optional), builds the provider (`providers/factory.py: build_provider`, from the
+`provider` and `provider_params` keys) and the Processor (`build_processor`), and
+returns `(processor, ann)`.
+- The provider is build here, so it is open when this returns and **the caller closes
+  it** (`processor.provider.close()`). If building fails after the provider exists,
+  it is closed before the error is raised.
+- Nothing is looked up or filled in: `from_date` and `to_date` must already be in
+  the file (they come from setup's `resolve()`), so a reprocess always uses the
+  saved dates.
+- `processor_class(family)` picks the class. Rainfall and dissolved oxygen raise
+  `NotImplementedError` until slice 2, because their constructors still take the old
+  arguments (`_NOT_YET_MIGRATED` in the initialiser: delete a family from it when its
+  subclass is moved).
+- An unknown `provider` or a missing `provider_params` is a `ValueError` naming the
+  known providers. Which class goes with which provider name is source-specific, so it
+  lives in the provider layer (`providers/factory.py`), not in the orchestrator.
+- Saved run configs written by setup do NOT yet carry `provider` / `provider_params`
+  (see Open decisions), so only hand-written files like the AP prototype work.
+
 **`Recorder Time` (for `import_check`) (done).** It is used: copied into check data and
 exported to XML. It is passed through untouched, and `check_frame` reports a warning
 (code `RTM`, one per record) when it is more than `RECORDER_TIME_TOLERANCE` (one
@@ -446,12 +468,16 @@ params, when), linkable to Annalist. Origin (section 7) is the first piece.
 Questions a drilldown plot must answer: where did this value come from; what
 happened to it step by step; why this QC code and from which rule; which check
 data supported it; which processing issues overlap it; which run config and
-software versions produced it.
+software versions produced it. 
 
 ## 12. Open decisions
 
 - One batch = one data source? (inferred)
 - Audit trail: Annalist versus the `setup:` header.
+- Where the `provider` / `provider_params` block lives for saved run configs: in each
+  file (copied from the batch config at setup), or in a separate provider config file
+  the process step is also given. `initialise_from_yaml` currently expects it in the
+  same file.
 - Layered check data: CSV import versus a manual upload first.
 - `ProcessingLog` protocol and a layer column in the SQL log (Nic owns the table).
 - Batch loop: per-entry failure policy; generated scripts.
