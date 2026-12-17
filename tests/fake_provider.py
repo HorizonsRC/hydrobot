@@ -32,9 +32,11 @@ from whurl.schemas.responses import GetDataResponse
 
 from hydrobot.providers.types import (
     CheckData,
+    CheckSourceData,
     DataProviderError,
     QualityData,
     SiteInfo,
+    SourceNotSupportedError,
     StandardData,
 )
 
@@ -276,7 +278,7 @@ def make_quality(
     xml = make_quality_xml(codes, **xml_options)
     found = GetDataResponse.from_xml(xml).measurements[0]
     return QualityData(
-        data = found.data.timeseries.astype(int),
+        data=found.data.timeseries.astype(int),
         metadata={
             "origin": (
                 origin if origin is not None else make_origin(ts_type="StdQualSeries")
@@ -377,6 +379,30 @@ def empty_check(origin: dict | None = None) -> CheckData:
     )
 
 
+def make_check_source(
+    rows: list[tuple[str, float, str]],
+    *,
+    units: str = "hPa",
+    **extra_columns: list,
+) -> CheckSourceData:
+    """Build a ``CheckSourceData`` the way a provider returns one.
+    
+    Each row is ``(time, value, comment)``, with times written like
+    ``"2025-01-01 09:00"``. ``extra_columns`` adds source_specific columns, one
+    list per column, a value for each row. The origin is added when it is read.
+    """
+    index = pd.DatetimeIndex([datetime.fromisoformat(r[0]) for r in rows], name="Time")
+    frame = pd.DataFrame(
+        {
+            "Value": pd.Series([r[1] for r in rows], index=index, dtype="float64"),
+            "Comment": pd.Series([r[2] for r in rows], index=index, dtype="object"),
+        }
+    )
+    for name, values in extra_colums.items():
+        frame[name] = values
+    return CheckSourceData(data=frame, metadata={"units": units})
+
+    
 class FakeProvider:
     """A DataProvider with canned answers that records every call.
 
@@ -395,6 +421,9 @@ class FakeProvider:
         quality_error: Exception | None = None,
         check: CheckData | None = None,
         check_error: Exception | None = None,
+        check_sources: dict[str, CheckSourceData] | None = None,
+        check_source_params: dict[str, set[str]] | None = None,
+        sites: set[str] | None = None,
     ):
         self.standard = standard
         self.quality = quality
@@ -407,6 +436,12 @@ class FakeProvider:
         # series not listed here gets ``standard``. This is for the few things
         # that read a second series (companion or alternative sites).
         self.standard_by_series = standard_by_series or {}
+        # Check sources by tag, and the params each accepts. Readings are cut to
+        # the window asked for, as a real source would. ``sites`` lists the
+        # sites that exist (None: any).
+        self.check_sources = check_sources or {}
+        self.check_source_params = check_source_params or {}
+        self.sites = sites
         self.calls: list[tuple] = []
         self.closed = False
 
@@ -462,6 +497,46 @@ class FakeProvider:
             raise AssertionError("this test gave the FakeProvider no check data")
         return self.check
 
+    def check_source_tags(self) -> frozenset[str]:
+        """Return the tags of the canned check sources."""
+        return frozenset(self.check_sources)
+
+    def get_check_source(
+        self, site, source, from_date, to_date, params=None
+    ) -> CheckSourceData:
+        """Returned the canned readings of a check source, cut to the window."""
+        self._check_open()
+        self.calls.append(
+            ("get_check_source", site, source, from_date, to_date, dict(params or {}))
+        )
+        if source not in self.check_sources:
+            raise SourceNotSupportedError(
+                f"No check source {source!r}. Available: {sorted(self.check_sources)}"
+            )
+        unknown = set(params or {}) - self.check_source_params.get(source, set())
+        if unknown:
+            raise ValueError(
+                f"Check source {source!r} has no parameter {sorted(unknown)}"
+            )
+        if self.sites is not None and site not in self.sites:
+            raise DataProviderError(f"No site {site!r}")
+        canned = self.check_sources[source]
+        window = (canned.data.index >= from_date) & (canned.data.index <= to_date)
+        return CheckSourceData(
+            data=canned.data[window].copy(),
+            metadata={
+                **canned.metadata,
+                "origin": make_origin(
+                    source_tag=source,
+                    site=site,
+                    measurement=(params or {}).get("measurement", ""),
+                    ts_type="CheckSource",
+                    from_date=from_date,
+                    to_date=to_date,
+                ),
+            },
+        )
+
     def last_processed_time(self, site, measurement) -> datetime | None:
         """Fail loudly: only resolve() asks this, not the Processor."""
         raise NotImplementedError("only resolve() asks this, not the Processor")
@@ -485,4 +560,3 @@ def make_run_config(**overrides) -> dict:
         "to_date": "2025-01-01 01:00",
     }
     config.update(overrides)
-    return config

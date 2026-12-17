@@ -60,23 +60,38 @@ writes into HTS; separate tool), **Annalist** (audit log of method calls).
 
 ## 3. Workflow and where code fits (Gen 500 scope)
 
-Per batch (one batch number is, we infer, one data source covering many sites;
-**confirm**): setup, process, review, edit, commit, archive, check archive.
+Per batch (one batch number is, we infer, one data source covering many sites; confirmed by the
+Gen 500 scope): setup, process, review, edit, commit, manual checks, archive, check
+archive. Setup, process, review and edit repeat until the analyst is happy.
 
-- **Setup** resolves each batch entry into run configs and writes one file per
-  run. This is where `resolve()` lives, so `to_date` ("now") freezes at setup.
-- **Process** runs each run from its saved config. First run and reprocess are
-  the same path.
-- A failure in one site must not stop the batch: the orchestrator catches errors
-  per run and records them (the SQL log has one row per site and data source).
-- Hydrobot writes `data.xml`; Shadoof loads it into HTS (inferred from the scope
-  document; **confirm**). If so, provider "export" is just serialising XML
-  (whurl `to_xml()`), not writing to the source, and no write capability is needed.
+- Hydrobot writes `data.xml`; Shadoof loads it into the site's `data.hts` (confirmed).
+  Provider "export" is therefore just serialising XML (whurl `to_xml()`), not writing
+  to the source, and no write capability is needed.
+- **Batch number comes from the SQL log, never from folders.** Setup takes the
+  highest batch number the log holds and adds one. The old way (counting folder
+  numbers) let one batch end up with different numbers. The number must let an analyst
+  look up a batch in SQL and find everything that applies to the whole batch,
+  including its wheels (below).
+- **Commit** (batch commit script): Shadoof copies each `data.xml` into its site 
+  `data.hts`, then each site `data.hts` into the batch `.hts`, with the batch `.dsn`
+  as the instruction set that keeps the audit trail pointing at the site files. The
+  log row becomes COMMITTED. Viewing the batch `.hts` in Hilltop is the last human check;
+  the analyst then copies data to the archive by hand.
+- **Check archive** (batch check script) copies nothing. It checks that all the data,
+  check data and comments for the period reached the archive, then marks the log
+  ARCHIVED.
+- **Reproducibility.** `<batch>_dist` holds the batch's lockfile and its own wheels
+  (hydrobot, whurl, shadoof), because PyPI can't be trusted to keep them. A batch's log
+  row says where its batch folder is, so these can be found from SQL. The full policy
+  is in section 11.
 
-Not yet built: the batch loop and error policy, the generated per-site
-`script.py` and batch scripts, the `ProcessingLog` protocol, reading the batch
-config file. Batch-level keys the batch config must supply: `batch`,
-`measurement_folder`, `data_source_code`.
+Not yet built: the batch loop and error policy, the generated per-site `script.py` and
+batch scripts (setup `.bat`, run, commit, check archive), the `ProcessingLog` protocol,
+reading the batch config file, batch number allocation, wheel collection, and the
+`report.html` rewrite (below). Batch-level keys the batch config must supply:
+`measurement_folder` and `data_source_code`. `batch` is no longer one of them: setup
+allocates it.
+  
 
 ## 4. Vocabulary
 
@@ -117,19 +132,40 @@ config file. Batch-level keys the batch config must supply: `batch`,
 ## 6. Saved run configs and folder layout
 
 ```
-<root>/<measurement_folder>/<batch>/<site>[/<layer_label>]/
-    <batch>_<source>_<site_code>[_<layer_label>]_<purpose>.<ext>
-    e.g. Water Temperature/503/Lake Horowhenua at Buoy/-500mm/503_WT_LHB_-500mm_config.yaml
+<root>/<measurement_folder>/<batch>/
+  <site>/                                          the site folder
+    <batch>_<source>_<site_code>_<purpose>.<ext>
+    <layer_label>/                                 layered runs only: a subfolder of the site folder
+      <batch>_<source>_<site_code>_<layer_label>_<purpose>.<ext>
+  batch configs/                                   batch-level files (not yet built)
+    <batch>_<source>_batch_<purpose>.<ext>
+  <batch>_dist/                                    wheels for this batch (not yet built)
+
+e.g. Water Temperature/503/Lake Horowhenua at Buoy/-500mm/503_WT_LHB_-500mm_config.yaml
 ```
 
-- `paths.py` (`run_dir`, `run_filename`) is the only code that knows this layout.
+Site folder files: `config.yaml`, `script.py`, `data.xml` (hydrobot output),
+`raw.zip` (what hydrobot fetched, section 11), `data.hts` (made by Shadoof), `log.log` (Annalist's
+log for this run)
+`report.html` (what the analyst reviews). `data.accdb` is a legacy audit trail
+attached to the `.hts` by the Hilltop site; hydrobot ignores it and never makes it.
+Batch files: `batch_config.yaml`, `batch_setup_script.bat`, `batch_run_script.py`,
+`batch_commit_script.py`, `batch_check_archive.py`, `batch.dsn`, `batch.hts`. The scope
+diagram draws these inside a `batch_configs` folder besides the site folders, and its
+text calls them "500 Batch files": **confirm the folder's exact name, and where
+`<batch>_dist` sits.**
+
+- `paths.py` (`run_dir`, `run_filename`) is the only code that knows this layout, and
+  today it only knows the run-level part. Batch-level paths (`batch_dir`,
+  `batch_filename`, the dist folder) are batch work, not yet written.
   Unsafe path characters raise. A layer folder exists only for layered runs.
   (A folder named `-500mm` starts with a hyphen, which some command-line tools
   misread; drop it from the folder name if that bites.)
 - `run_configs.py`: `setup_entry` resolves one entry and writes one file per run.
   Never overwrites; all-or-nothing per entry (everything that can fail is
   checked before the first write).
-- A file has a `setup:` header (hydrobot and whurl versions, `set_up_at`, source
+- A file has a `setup:` header (hydrobot and whurl versions; **shadoof's is still to be
+  added**, `set_up_at`, source
   batch config, `filled_by_hydrobot`: every key hydrobot supplied rather than the
   user) followed by the run config. The Processor ignores the header. The header
   is never updated, even on reprocess.
@@ -193,6 +229,50 @@ Each method's docstring in `protocol.py` is the contract. In short:
   data with quality from that time forward. If quality has not changed for
   months that window is long; add a cap only if it proves slow. This replaces
   `utils.find_last_time`, which ignores quality.
+
+### Optional capabilities, check sources and comparison series
+
+- **One provider per run**, and it must be possible for another council to write a
+  drop-in replacement without touching anything else. So the protocol is a published
+  contract: every method's docstring states the rules, and `tests/provider_contract.py`
+  turns them into tests a provider's author runs against their own provider (subclass
+  `CheckSourceContract`, supply a `case` fixture). A provider passing the suite works
+  with hydrobot. The suite so far covers the check source capability only, and has been
+  run against the fake provider only. Reads that every provider needs (standard,
+  quality, check `last_processed_time`, `get_site_info`) still need their contract
+  tests, and the Horizons provider needs a harness for them.
+- **Required and optional.** `DataProvider` is required (it now also declares
+  `close()`, which `open_run` relies on). Anything beyond it is an optional capability,
+  a separate protocol detected with `isinstance` (they are `runtime_checkable`). A run
+  that needs a capability the provider lacks must fail with a clear error, not read
+  nothing.
+- **Check sources** (`SupportsCheckSources`). A run may draw check data from several
+  sources (field checks, SoE field measurements, hydro inspections, depth profiles),
+  each plotted with its own marker. Hydrobot knows only each source's TAG (`HTP`, `SOE`, 
+  `INS`, `DNF`), which becomes the `Source` value in the check frame. Where a source
+  lives (a second HTS file, a SQL table, a spreadsheet) is the provider's business.
+  The protocol is `check_source_tags()` and `get_check_source(site, source, from, to,
+  params)`, returning `CheckSourceData` (a float64 `Value` column, optional
+  `Comment` and `Recorder Time`, source-specific extras passed through, always an
+  origin). This is what replaces `get_measurement_dataframe` (see section 10): SoE is a
+  standard series held in the check HTS, which stays a Horizons detail.
+- **Declared in config, styled by registry** (not built). The run config lists its
+  `check_sources` (tag, label, params such as `measurement`) and its
+  `comparison_series` (site, measurement, label, axis). A registry maps each tag to a
+  marker, colour and label, with defaults in hydrobot and overrides per run. It replaces
+  the hard-coded tag lists (`["HTP", "INS", "SOE", "DPF"]` in `processor.py`,
+  `["HTP", "INS", "SOE"]` in `rf_processor.py`, the plotter). The plotter and `report.html`
+  loop over what is declared, so a new source needs no plotting change.
+- **Comparison series** are read definitions only: a nearby rain guage, an upstream
+  flow site, logger voltage on a secondary axis (units come from metadata). Anything
+  derived (a ratio, a sum) goes in the template for the analyst to edit, or is shown as
+  it is. No formula language.
+- **Everything source-specific lives with the provider.** SQL scripts, Hilltop quirks
+  and credential handling belong in the provider's package, not in hydrobot core.
+  `hydrobot/config/horizons_source.py` (SQL and Hilltop code in core) moves under the
+  Horizons provider over time. A written guide to writing a provider is still to do; its
+  acceptance step is the contract tests.
+
 
 ## 8. Testing approach
 
@@ -418,17 +498,26 @@ and `_check_hts_filename`, which the Processor no longer has):
 override or call methods that changed (their `import_quality` / `import_check` calls
 use the old arguments). Note that `get_measurement_dataframe` is used by
 `horizons_source.soe_check_data` and by the AP, WT and DO template scripts, so those
-templates cannot run until it has a provider-based replacement.
+templates cannot run until it has a provider-based replacement. **`import_check` is not
+that replacement.** The old function read a *standard* series (`tstype=StdSeries`)
+out of the *check* HTS file (the `hts_type` argument chose the file, not the series
+type). It is used only for the SoE (state of the environment) field measurements, e.g.
+`Field Baro Pressure (HRC)`, and every caller passes `"check"`. The provider has no way
+to read a standard series from the check file: `get_standard` uses the standard client
+and `get_check` asks for `CheckSeries`. See Open decisions.
 
 **Processor from config (done).** `hydrobot/initialiser.py` is the glue the Processor
-must not contain (section 2). `initialise_from_yaml(path)` reads one YAML file, sets up
-Annalist (`configure_annalist`: `analyst_name` required, `logfile` and `format`
-optional), builds the provider (`providers/factory.py: build_provider`, from the
-`provider` and `provider_params` keys) and the Processor (`build_processor`), and
-returns `(processor, ann)`.
-- The provider is build here, so it is open when this returns and **the caller closes
-  it** (`processor.provider.close()`). If building fails after the provider exists,
-  it is closed before the error is raised.
+must not contain (section 2). Whoever builds a provider closes it.
+- **One run:** `with open_run(path) as processor:` reads one YAML file, sets up Annalist
+  (`configure_annalist`: `analyst_name` required, `logfile` and `format` optional),
+  builds the provider (`providers/factory.py: build_provider`, from `provider` and 
+  `provider_params`), yields the Processor, then closes the provider when the block
+  ends, however it ends. It also closes it if building the Processor fails. A
+  generated per-site `script.py` is mostly this block, which makes it the single-site
+  workflow too: edit the config or script, run it again.
+- **A batch:** the orchestrator calls `build_provider` once, `build_processor(run_config,
+  provider)` for each run, and closes the provider itself. The Processor only holds a
+  reference to the provider so it can ask it questions. It never closes it.
 - Nothing is looked up or filled in: `from_date` and `to_date` must already be in
   the file (they come from setup's `resolve()`), so a reprocess always uses the
   saved dates.
@@ -439,8 +528,14 @@ returns `(processor, ann)`.
 - An unknown `provider` or a missing `provider_params` is a `ValueError` naming the
   known providers. Which class goes with which provider name is source-specific, so it
   lives in the provider layer (`providers/factory.py`), not in the orchestrator.
-- Saved run configs written by setup do NOT yet carry `provider` / `provider_params`
-  (see Open decisions), so only hand-written files like the AP prototype work.
+- Decided: setup copies the `provider` / `provider_params` block into every saved run
+  config (it comes from the batch config), so a saved file is all `open_run` needs.
+  Setup does not do this yet (no batch config reader), so for now only hand-written
+  files like the AP prototype work.
+
+**`Recorder Time` (for `import_check`) (done)** It is used: copied into check data and
+exported to XML. It is passed through untouched, and `check_frame` reports a warning
+
 
 **`Recorder Time` (for `import_check`) (done).** It is used: copied into check data and
 exported to XML. It is passed through untouched, and `check_frame` reports a warning
@@ -470,16 +565,74 @@ happened to it step by step; why this QC code and from which rule; which check
 data supported it; which processing issues overlap it; which run config and
 software versions produced it. 
 
+###Reproducibility policy ("good enough")
+
+Aim: for any batch, say exactly what produced its output and, where feasible, rebuild it,
+without storing much beyond the data itself. Rerunning the code can reproduce the
+processing but cannot rewind the source (analysts edit archived data), so the policy
+keeps what was fetched as well as what ran.
+
+- **Record (text only, in the setup header and the SQL row):** the saved run config 
+  with its frozen dates (built); hydrobot, whurl and shadoof versions; Python version;
+  OS version; Hilltop server version; the lockfile with hashes, covering every package the
+  batch's environment used, indirect ones included; and the three own wheels.
+- **Shared, once:** one wheelhouse holding every file any lockfile names (each stored
+  once, so growth follows dependency changes, not batch count), the installer for each
+  python version in use, and the Microsoft C++ runtime installer. Rebuilding is
+  `pip install --no-index --find-links <wheelhouse> -r <lockfile>`.
+- **Per site run:** `raw.zip`, below.
+- **Not kept:** source distributions, container or VM images, a wheelhouse copy per batch.
+  Restore one old batch onto a clean machine once, to prove the process works, and again
+  only if the packaging changes.
+- **Known limits**: wheels fit one Python version and platform; last-digit float
+  differences are possible across CPUs; the Hilltop server itself is outside the
+  environment.
+
+**`raw.zip`.** What the run fetched, exactly as the provider returned it: standard,
+check and quality, check sources and comparison series. It sits in the site folder next
+to `data.xml`. One file per read, plus a `manifest.json` holding each read's `Origin`
+(source tag, site, measurement, window, retrieved-at, request URL) and a hash of each
+file. A zip because a run makes many reads and not all of them are Hilltop; one file per
+read stays understandable on its own, and a replay provider can map a read to its file.
+For Hilltop reads the file should be the server's own response, so no re-serialising
+can change anything (**check that whurl exposes the response text**). For other
+sources the provider writes a neutral form (CSV plus JSON metadata). Shadoof never
+loads it, so nothing constrains the format. Frames can't stand in for it, because
+they are built with the run's frequency settings applied, and the Processor drops each
+provider result once the frame exists.
+Direction (**not designed yet**): a recording wrapper around the provider keeps every
+result, so the Processor stays unaware. Open: where and when it is written; and what a
+reprocess does (overwrite it; keep the first one; or serve the reprocess from
+`raw.zip` with a file-backed provider, which makes a rerun exactly reproducible and
+doubles as the restore test).
+
 ## 12. Open decisions
 
-- One batch = one data source? (inferred)
 - Audit trail: Annalist versus the `setup:` header.
-- Where the `provider` / `provider_params` block lives for saved run configs: in each
-  file (copied from the batch config at setup), or in a separate provider config file
-  the process step is also given. `initialise_from_yaml` currently expects it in the
-  same file.
+- Batch number: one sequence per data family (decided), with a GUID primary key, and a 
+  unique constraint on (family, batch number). Serup reads the highest number, adds one
+  and inserts the INITIALISED rows in one transtaction, and retries if the constraint
+  rejects it. How to do it depends on the database engine (**which one?**).
+- The log row for a batch must record where its batch folder is, so the wheels can be
+  found from SQL. Column to be added to the table.
+- Shadoof is not yet a dependency, so setup can't collect its wheel yet.
+- `raw.zip`: the recording wrapper, whether whurl exposes the raw response, and the
+  reprocess behaviour (section 11).
+- **Check sources (decided direction, section 7).** To build next: the Horizons
+  implementation (which tags: `HTP`, `SOE` first; the SQL inspection and the depth
+  profile after), the Processor reading declared sources into one check frame, the tag
+  registry, and replacing `get_measurement_dataframe` with it.
+- `Origin` is Hilltop-shaped (`base_url`, `hts`, `ts_type`, `request_url`). Non-Hilltop
+  sources fill the meaningless ones with empty strings for now. Decide wether to
+  generalise it (e.g. one `location` field) before anohter provider is written.
+- Contract tests for the required reads, and a harness to run them against the Horizons
+  provider (which needs a fake HTTP client, as `test_with_horizons_provider.py` has).
+- Comparison series: config shape and axis handling, when the report is rewritten.
+- The scope's Next Steps item 3 says "generation" where the folders now say "batch":
+  presumably left over from earlier wording.
 - Layered check data: CSV import versus a manual upload first.
-- `ProcessingLog` protocol and a layer column in the SQL log (Nic owns the table).
+- `ProcessingLog` protocol and a layer column in the SQL log (Nic owns the table). It
+  needs many more fields than first thought.
 - Batch loop: per-entry failure policy; generated scripts.
 - A lone quality-series `0` entry returns that time instead of `None`:
   probably fine (it marks where unprocessed data begins); pin with a test

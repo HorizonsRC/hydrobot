@@ -2,7 +2,7 @@
 
 HOW THESE TESTS WORK
 --------------------
-``initialise_from_yaml`` is glue: it reads a YAML file, sets up Annnalist,
+``open_run`` is glue: it reads a YAML file, sets up Annalist,
 builds the real ``HorizonsProvider`` (which does not touch the network until
 asked for data) and hands both to ``Processor``. So these tests write a real
 YAML file and check what comes out, without any server. The tests that check
@@ -16,7 +16,7 @@ from annalist.annalist import Annalist
 from hydrobot.initialiser import (
     build_processor,
     configure_annalist,
-    initialise_from_yaml,
+    open_run,
     processor_class,
 )
 from hydrobot.processors.processor import Processor
@@ -34,11 +34,25 @@ PROVIDER_PARAMS = {
 @pytest.fixture(autouse=True)
 def _annalist_configured():
     """Configure Annalist, as tests/test_processors/conftest.py does.
-    
+
     Building a Processor needs it; the tests that call ``configure_annalist``
     check it themselves.
     """
     Annalist().configure(analyst_name="test_initialiser")
+
+
+@pytest.fixture()
+def closed(monkeypatch):
+    """A list that gets an entry each time a HorizonsProvider is closed."""
+    calls = []
+    real_close = HorizonsProvider.close
+
+    def recording_close(self):
+        calls.append(1)
+        real_close(self)
+
+    monkeypatch.setattr(HorizonsProvider, "close", recording_close)
+    return calls
 
 
 def full_config(**overrides) -> dict:
@@ -51,6 +65,7 @@ def full_config(**overrides) -> dict:
     )
     config.update(overrides)
     return config
+
 
 def write_yaml(tmp_path, config: dict) -> str:
     """Write a config to a file and return its path."""
@@ -79,7 +94,7 @@ class TestBuildProvider:
         """An unknown provider name lists the known ones."""
         with pytest.raises(ValueError, match=r"Unknown data provider 'nope'.*horizons"):
             build_provider(full_config(provider="nope"))
-    
+
     @pytest.mark.parametrize("params", [None, "text", ["a"]])
     def test_provider_params_must_be_a_block(self, params):
         """A missing required parameter is not silently accepted."""
@@ -129,7 +144,7 @@ class TestBuildProcessor:
     """build_processor makes a Processor and touches nothing."""
 
     def test_builds_a_processor_with_the_provider(self):
-        """The Processor holds the provider it was given"""
+        """The Processor holds the provider it was given."""
         provider = FakeProvider()
         processor = build_processor(make_run_config(), provider)
         assert type(processor) is Processor
@@ -168,24 +183,65 @@ class TestConfigureAnnalist:
         assert Annalist().analyst_name == "Nic"
 
 
-class TestInitialiseFromYaml:
-    """A YAML file gives a working Processor and Annalist."""
+class TestOpenRun:
+    """A YAML file gives a working Processor, and the provider is closed after."""
 
-    def test_builds_both_from_one_file(self, tmp_path):
-        """Processor, its real provider and Annalist all come out."""
-        processor, ann = initialise_from_yaml(write_yaml(tmp_path, full_config()))
-        try:
+    def test_builds_the_processor_and_its_real_provider(self, tmp_path):
+        """Processor and the real provider come out of one file."""
+        with open_run(write_yaml(tmp_path, full_config())) as processor:
             assert type(processor) is Processor
             assert isinstance(processor.provider, HorizonsProvider)
-            assert isinstance(ann, Annalist)
             assert processor.site == make_run_config()["site"]
-        finally:
-            processor.provider.close()
+
+    def test_configures_annalist(self, tmp_path):
+        """The analyst name in the file reaches Annalist."""
+        config = full_config(analyst_name="Testificate")
+        with open_run(write_yaml(tmp_path, config)):
+            assert Annalist().analyst_name == "Testificate"
+
+    def test_provider_is_open_inside_and_closed_after(self, tmp_path, closed):
+        """Closed when the block ends, and not before."""
+        with open_run(write_yaml(tmp_path, full_config())):
+            assert closed == []
+        assert closed == [1]
+
+    def test_provider_is_closed_if_the_block_fails(self, tmp_path, closed):
+        """An error in the analyst's code still closes the provider."""
+        with (
+            pytest.raises(RuntimeError, match="boom"),
+            open_run(write_yaml(tmp_path, full_config())),
+        ):
+            raise RuntimeError("boom")
+        assert closed == [1]
+
+    def test_provider_is_closed_if_building_fails(self, tmp_path, closed):
+        """A bad run config closes the provider it had already built."""
+        config = full_config()
+        del config["site"]
+        with (
+            pytest.raises(ValueError, match="site"),
+            open_run(write_yaml(tmp_path, config)),
+        ):
+            pass
+        assert closed == [1]
+
+    def test_unmigrated_family_closes_the_provider_too(self, tmp_path, closed):
+        """The NotImplementedError path also closes the provider."""
+        config = full_config(data_family="rainfall")
+        with (
+            pytest.raises(NotImplementedError),
+            open_run(write_yaml(tmp_path, config)),
+        ):
+            pass
+        assert closed == [1]
 
     def test_a_missing_file_is_a_plain_error(self, tmp_path):
         """No special wrapping for a wrong path."""
-        with pytest.raises(FileNotFoundError):
-            initialise_from_yaml(str(tmp_path / "nope.yaml"))
+        with (
+            pytest.raises(FileNotFoundError),
+            open_run(str(tmp_path / "nope.yaml")),
+        ):
+            pass
 
     def test_dates_are_not_filled_in(self, tmp_path):
         """A file with no from_date is refused, not quietly looked up.
@@ -195,42 +251,19 @@ class TestInitialiseFromYaml:
         """
         config = full_config()
         del config["from_date"]
-        with pytest.raises(ValueError, match="from_date"):
-            initialise_from_yaml(write_yaml(tmp_path, config))
-
-    def test_provider_is_closed_if_building_fails(self, tmp_path, monkeypatch):
-        """A failure after the provider is built does not leave it open."""
-        closed = []
-        real_close = HorizonsProvider.close
-        monkeypatch.setattr(
-            HorizonsProvider, "close", lambda self: (closed.append(1), real_close(self))
-        )
-        config = full_config()
-        del config["site"]
-        with pytest.raises(ValueError, match="site"):
-            initialise_from_yaml(write_yaml(tmp_path, config))
-        assert closed == [1]
-
-    def test_unmigrated_family_closes_the_provider_too(self, tmp_path, monkeypatch):
-        """The NotImplementedError path also closes the provider."""
-        closed = []
-        monkeypatch.setattr(HorizonsProvider, "close", lambda self: closed.append(1))
-        with pytest.raises(NotImplementedError):
-            initialise_from_yaml(
-                write_yaml(tmp_path, full_config(data_family="rainfall"))
-            )
-        assert closed == [1]
+        with (
+            pytest.raises(ValueError, match="from_date"),
+            open_run(write_yaml(tmp_path, config)),
+        ):
+            pass
 
     def test_the_prototype_ap_config_builds(self, tmp_path):
-        """The real AP prototype YAML gets through the initialiser.
-        
+        """The real AP prototype YAML gets through.
+
         Its log file is moved into ``tmp_path`` so the test leaves no file behind.
         """
         with open("prototypes/atmospheric_pressure/hydrobot_yaml_config_ap.yaml") as f:
             config = yaml.safe_load(f)
         config["logfile"] = str(tmp_path / "log.csv")
-        processor, _ = initialise_from_yaml(write_yaml(tmp_path, config))
-        try:
+        with open_run(write_yaml(tmp_path, config)) as processor:
             assert processor.data_family == "atmospheric_pressure"
-        finally:
-            processor.provider.close()

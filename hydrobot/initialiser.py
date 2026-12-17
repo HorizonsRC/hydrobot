@@ -3,19 +3,19 @@
 The Processor itself never reads files or builds providers (see
 ARCHITECTURE.md section 2); this module is the glue that does.
 
-Typical use::
+Whoever builds a provider closes it. For one run (a single-site script) that is
+``open_run``::
 
-    processor, ann = initialise_from_yaml("hydrobot_yaml_config_ap.yaml")
-    try:
+    with open_run("500_AP_TCO_config.yaml") as processor:
         processor.load_data(processor.from_date, processor.to_date)
         ...
-    finally:
-        processor.provider.close()
 
-``initialise_from_yaml`` builds the provider, so the caller must close it.
+For a batch, the orchestrator builds ONE provider with ``build_provider``, makes
+a Processor per run with ``build_processor``, and closes the provider itself.
 """
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import closing, contextmanager
 from typing import Any
 
 from annalist.annalist import Annalist
@@ -36,6 +36,7 @@ _PROCESSOR_CLASSES = {
 # Subclasses still on the old constructor (processor slice 2). Remove a family
 # from here when its subclass takes ``(run config, provider)``.
 _NOT_YET_MIGRATED = frozenset(_PROCESSOR_CLASSES)
+
 
 def processor_class(data_family: str | None) -> type[Processor]:
     """Pick the Processor class for a data family.
@@ -117,33 +118,32 @@ def configure_annalist(config: Mapping[str, Any]) -> Annalist:
     return ann
 
 
-def initialise_from_yaml(yaml_path: str) -> tuple[Processor, Annalist]:
-    """Build the processor for one run config file.
+@contextmanager
+def open_run(yaml_path: str) -> Iterator[Processor]:
+    """Open the Processor for one run config file, and close its provider after.
 
     The file holds a complete run config, a ``provider`` and
-    ``provider_params`` block, and the Annalist settings. This does not read
-    any data: call ```load_data`` for that. Nothing is looked up or filled in
-    either, so ``from_date`` and ``to_date`` must already be in the file.
+    ``provider_params`` block, and the Annalist settings. Nothing is read from
+    the data source on the way in: call ``load_data`` for that. Nothing is
+    looked up or filled in either, so ``from_date`` and ``to_date`` must
+    already be in the file.
 
-    Nothing is left open if building fails. If it works, the provider is open
-    and belongs to the caller: close it with ```processor.provider.close()``.
+    This function owns the provider it builds, not the Processor. The provider
+    is closed when the ``with`` block ends, however it ends, and also if
+    building the Processor fails.
 
     Parameters
     ----------
     yaml_path : str
         Path to the YAML file.
 
-    Returns
-    -------
-    Processor, Annalist
-        The Processor suited to the file's ```data_family``, and the Annalist
-        that was configured (the old initialiser returned both too).
+    Yields
+    ------
+    Processor
+        The Processor suited to the file's ``data_family``. Use it only inside
+        the ``with`` block: its provider is closed afterwards.
     """
     config = read_yaml_config(yaml_path)
-    ann = configure_annalist(config)
-    provider = build_provider(config)
-    try:
-        return build_processor(config, provider), ann
-    except BaseException:
-        provider.close()
-        raise
+    configure_annalist(config)
+    with closing(build_provider(config)) as provider:
+        yield build_processor(config, provider)
