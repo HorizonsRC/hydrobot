@@ -21,7 +21,6 @@ resume_point does no fetching, it is a pure function, so these tests just feed
 it small hand-made tables.
 """
 
-
 import numpy as np
 import pandas as pd
 
@@ -57,6 +56,7 @@ def qual(points):
 EMPTY_STD = std([])
 EMPTY_QUAL = qual([])
 
+
 def test_checkpoint_after_last_data_wins():
     # Recreated from real archive response: the last data point is at 21 Oct
     # 18:00 (QC 600), then a QC 100 "missing record" checkpoint at 22 Oct 11:00.
@@ -71,8 +71,14 @@ def test_trailing_chunk_without_quality_is_ignored():
     # Four points: the last two have no quality, meaning that they were copied up
     # to the archive without being processed. They don't count as done, so
     # we resume from the last point that DID have quality (01:00), not 03:00.
-    s = std([("2025-01-01 00:00", 600), ("2025-01-01 01:00", 600),
-             ("2025-01-01 02:00", None), ("2025-01-01 03:00", None)])
+    s = std(
+        [
+            ("2025-01-01 00:00", 600),
+            ("2025-01-01 01:00", 600),
+            ("2025-01-01 02:00", None),
+            ("2025-01-01 03:00", None),
+        ]
+    )
     q = qual([("2025-01-01 00:00", 600)])
     assert resume_point(s, q) == pd.Timestamp("2025-01-01 01:00")
 
@@ -123,8 +129,9 @@ def test_zero_quality_means_unprocessed():
     # Quality 0 is the real "unprocessed" code (as opposed to NaN, which is
     # what a missing value looks like). The two trailing 0s are ignored just
     # like the NaN case above, so we resume from the QC 600 point.
-    s = std([("2025-01-01 00:00", 600), ("2025-01-01 01:00", 0),
-             ("2025-01-01 02:00", 0)])
+    s = std(
+        [("2025-01-01 00:00", 600), ("2025-01-01 01:00", 0), ("2025-01-01 02:00", 0)]
+    )
     assert resume_point(s, EMPTY_QUAL) == pd.Timestamp("2025-01-01 00:00")
 
 
@@ -132,4 +139,3 @@ def test_only_zero_quality_means_never_processed():
     # Every point is 0 and there's no checkpoint: same as "never processed".
     s = std([("2025-01-01 00:00", 0)])
     assert resume_point(s, EMPTY_QUAL) is None
-

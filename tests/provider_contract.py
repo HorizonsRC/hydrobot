@@ -36,26 +36,22 @@ from hydrobot.providers.types import (
 @dataclass
 class SourceCase:
     """What a provider's tests must supply to run ``CheckSourceContract``.
-    
+
     Parameters
     ----------
     provider
         An open provider that supports check sources (at least one tag)
-        Parameters
-        ----------
-        provider
-            An open provider that supports check sources (at least one tag).
-        site
-            A site the provider knows, with readings in ``window`` for every tag.
-        window
-            ``(from_date, to_date)``: a range with readings for every tag.
-        empty_window
-            A range for the same site with no readings for any tag.
-        unknown_site
-            A site the provider does not know.
-        params
-            Per tag, the params needed to read it (``{"SOE": {"measurement": ...}}``)
-            A tag not listed is read with no params.
+    site
+        A site the provider knows, with readings in ``window`` for every tag.
+    window
+        ``(from_date, to_date)``: a range with readings for every tag.
+    empty_window
+        A range for the same site with no readings for any tag.
+    unknown_site
+        A site the provider does not know.
+    params
+        Per tag, the params needed to read it (``{"SOE": {"measurement": ...}}``)
+        A tag not listed is read with no params.
     """
 
     provider: Any
@@ -107,7 +103,7 @@ class CheckSourceContract:
         assert all(isinstance(t, str) and t.strip() for t in tags)
 
     # --- found -----------------------------------------------------------
-    
+
     def test_every_tag_returns_check_source_data(self, case):
         """Each advertised tag can be read in the case's window."""
         for tag in self.tags(case):
@@ -166,7 +162,7 @@ class CheckSourceContract:
         for tag in self.tags(case):
             result = case.read(tag, window=case.empty_window)
             assert result.data.empty, tag
-            assert "Value" in result.data.colums, tag
+            assert "Value" in result.data.columns, tag
             assert result.metadata["origin"]["source_tag"] == tag
 
     # --- refusals ------------------------------------------------------

@@ -63,8 +63,13 @@ def main():
     ap.add_argument("measurement")
     ap.add_argument("--check", help="check measurement name (optional)")
     ap.add_argument("--days", type=int, default=3, help="how far back to read")
-    ap.add_argument("--show", type=int, default=0, metavar="N",
-                    help="also print N rows from each end of every result")
+    ap.add_argument(
+        "--show",
+        type=int,
+        default=0,
+        metavar="N",
+        help="also print N rows from each end of every result",
+    )
     args = ap.parse_args()
 
     with open(args.config) as f:
@@ -78,11 +83,26 @@ def main():
     # is also a check that one read doesn't break the next.
     with HorizonsProvider(HorizonsProviderConfig(**params)) as provider:
         show("get_site_info", lambda: provider.get_site_info(site))
-        show("get_standard", lambda: provider.get_standard(site, measurement, from_date, to_date), args.show)
-        show("get_quality", lambda: provider.get_quality(site, measurement, from_date, to_date), args.show)
+        show(
+            "get_standard",
+            lambda: provider.get_standard(site, measurement, from_date, to_date),
+            args.show,
+        )
+        show(
+            "get_quality",
+            lambda: provider.get_quality(site, measurement, from_date, to_date),
+            args.show,
+        )
         if args.check:
-            show("get_check", lambda: provider.get_check(site, args.check, from_date, to_date), args.show)
-        show("last_processed_time", lambda: provider.last_processed_time(site, measurement))
+            show(
+                "get_check",
+                lambda: provider.get_check(site, args.check, from_date, to_date),
+                args.show,
+            )
+        show(
+            "last_processed_time",
+            lambda: provider.last_processed_time(site, measurement),
+        )
 
 
 if __name__ == "__main__":

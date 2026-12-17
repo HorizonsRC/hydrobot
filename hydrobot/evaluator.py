@@ -227,9 +227,9 @@ def missing_data_quality_code(std_series, qc_data, gap_limit):
                 gap_end = std_series.index[-1]
             else:
                 gap_end = std_series.index[end_idx]
-            qc_data.loc[
-                start_gap, "Details"
-            ] = f"Missing data amounting to {(gap_end - gap[0])}"
+            qc_data.loc[start_gap, "Details"] = (
+                f"Missing data amounting to {(gap_end - gap[0])}"
+            )
             qc_data = qc_data.sort_index()
 
     qc_data = qc_data.sort_index()

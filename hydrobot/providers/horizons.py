@@ -27,7 +27,6 @@ from hydrobot.providers.types import (
 )
 
 
-
 class HorizonsProviderConfig(BaseModel):
     """Mirrors the ``provider_params`` block of the YAML config."""
 
@@ -41,7 +40,6 @@ class HorizonsProviderConfig(BaseModel):
     # Which Hilltop SiteInfo fields holds the site's short code at Horizons.
     # (Hilltop's screens say "Second Synonym"; in the XML it is this tag.)
     site_code_field: str = "SecondSynonym"
-
 
 
 class HorizonsProvider:
@@ -58,7 +56,6 @@ class HorizonsProvider:
 
     # where "now" comes from. A class attribute so tests can replace it.
     _clock: Callable[[], datetime] = staticmethod(datetime.now)
-
 
     def __init__(
         self,
@@ -106,7 +103,6 @@ class HorizonsProvider:
 
     def __exit__(self, *exc) -> None:
         self.close()
-
 
     # -------------------------------------------------------------------------
     # Data reads: standard, quality, check
@@ -182,7 +178,6 @@ class HorizonsProvider:
             "origin": origin,
         }
         return StandardData(data=found.data.timeseries, metadata=metadata)
-
 
     def get_quality(
         self,
@@ -284,11 +279,9 @@ class HorizonsProvider:
         }
         return CheckData(data=found.data.timeseries, metadata=metadata)
 
-
     # -------------------------------------------------------------------------
     # Where did the last processing run get to?
     # -------------------------------------------------------------------------
-
 
     def last_processed_time(self, site: str, measurement: str) -> datetime | None:
         """Return when processing should resume, or None if never archived.
@@ -377,7 +370,6 @@ class HorizonsProvider:
             )
         return SiteInfo(code=str(code).strip(), metadata=info)
 
-
     # -------------------------------------------------------------------------
     # Internals
     # -------------------------------------------------------------------------
@@ -461,11 +453,9 @@ class HorizonsProvider:
         )
 
 
-
 # -----------------------------------------------------------------------------
 # Helpers (plain functions: they don't need the provider)
 # -----------------------------------------------------------------------------
-
 
 
 def _timeseries(response, site: str, measurement: str) -> pd.DataFrame:
@@ -600,6 +590,7 @@ def classify_not_found(message: str) -> str | None:
     if _NO_SITE.search(message):
         return "no_site"
     return None
+
 
 def _request_url_for(client, kwargs: dict) -> str:
     """The URL whurl WOULD have requested, built the same way its client does."""

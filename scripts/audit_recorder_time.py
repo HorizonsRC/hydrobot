@@ -211,9 +211,12 @@ def parse_stored(text: str) -> tuple[datetime | None, str]:
         return None, "blank"
     try:
         return from_mowsecs(int(text)), "ok"
-    except (ValueError, OverflowError):
+    except ValueError, OverflowError:
         pass
-    for parse in (datetime.fromisoformat, lambda t: datetime.strptime(t, "%Y-%m-%d %H:%M:%S")):
+    for parse in (
+        datetime.fromisoformat,
+        lambda t: datetime.strptime(t, "%Y-%m-%d %H:%M:%S"),
+    ):
         try:
             return parse(text), "ok"
         except ValueError:
@@ -297,7 +300,12 @@ def audit_site(session, base_url, hts, site, tolerance_seconds) -> dict:
 
     def problem(series, error):
         result["errors"].append(
-            {"File": hts, "Site": site, "Check series": series, "Problem": str(error)[:500]}
+            {
+                "File": hts,
+                "Site": site,
+                "Check series": series,
+                "Problem": str(error)[:500],
+            }
         )
 
     try:
@@ -324,11 +332,17 @@ def audit_site(session, base_url, hts, site, tolerance_seconds) -> dict:
                 break
         if used is None:
             if last_error is not None:
-                problem(series["data_source"], f"no readable data under any name tried "
-                        f"{series['candidates']}: {last_error}")
+                problem(
+                    series["data_source"],
+                    f"no readable data under any name tried "
+                    f"{series['candidates']}: {last_error}",
+                )
             # no error and no rows: the series is simply empty
-            result["summaries"].append(summary_row(hts, site, series["data_source"], "",
-                                                   [], {}, "no check data"))
+            result["summaries"].append(
+                summary_row(
+                    hts, site, series["data_source"], "", [], {}, "no check data"
+                )
+            )
             continue
 
         counts = judge(rows, tolerance_seconds)
@@ -345,7 +359,9 @@ def audit_site(session, base_url, hts, site, tolerance_seconds) -> dict:
 def summary_row(hts, site, data_source, requested_as, rows, counts, status) -> dict:
     """One line of the Summary sheet."""
     flagged = [row for row in rows if row["flagged"]]
-    diffs = Counter(round(row["diff_seconds"]) for row in flagged if row["diff_seconds"] is not None)
+    diffs = Counter(
+        round(row["diff_seconds"]) for row in flagged if row["diff_seconds"] is not None
+    )
     common, common_n = diffs.most_common(1)[0] if diffs else (None, None)
     stored = [row["stored_dt"] for row in flagged if row["stored_dt"] is not None]
     return {
@@ -384,7 +400,9 @@ def detail_row(hts, site, requested_as, row) -> dict:
         "Recorder Time (as stored)": row["stored_text"],
         "Recorder Time (as date)": row["stored_dt"],
         "Check time minus Recorder Time (s)": row["diff_seconds"],
-        "Days apart": None if row["diff_seconds"] is None else round(row["diff_seconds"] / DAY, 2),
+        "Days apart": (
+            None if row["diff_seconds"] is None else round(row["diff_seconds"] / DAY, 2)
+        ),
         "Reason": row["reason"],
         "Comment": row["comment"],
     }
@@ -404,7 +422,9 @@ def write_workbook(path, overview, summary, details, errors, about) -> list[str]
         "Overview": pd.DataFrame(overview),
         "Summary": pd.DataFrame(summary),
         "Affected rows": pd.DataFrame(details),
-        "Errors": pd.DataFrame(errors, columns=["File", "Site", "Check series", "Problem"]),
+        "Errors": pd.DataFrame(
+            errors, columns=["File", "Site", "Check series", "Problem"]
+        ),
         "About": pd.DataFrame(about, columns=["Setting", "Value"]),
     }
     if len(frames["Affected rows"]) > EXCEL_ROW_LIMIT:
@@ -419,9 +439,13 @@ def write_workbook(path, overview, summary, details, errors, about) -> list[str]
         import openpyxl  # noqa: F401
     except ImportError:
         for name, frame in frames.items():
-            csv_path = Path(path).with_name(f"{Path(path).stem}_{name.replace(' ', '_')}.csv")
+            csv_path = Path(path).with_name(
+                f"{Path(path).stem}_{name.replace(' ', '_')}.csv"
+            )
             frame.to_csv(csv_path, index=False)
-        messages.append("openpyxl is not installed (pip install openpyxl): wrote CSV files instead")
+        messages.append(
+            "openpyxl is not installed (pip install openpyxl): wrote CSV files instead"
+        )
         return messages
 
     from openpyxl.styles import Alignment, Font, PatternFill
@@ -442,14 +466,20 @@ def write_workbook(path, overview, summary, details, errors, about) -> list[str]
                 longest = max(
                     [len(str(column))] + [len(str(v)) for v in frame[column].head(200)]
                 )
-                sheet.column_dimensions[get_column_letter(number)].width = min(max(10, longest + 2), 60)
+                sheet.column_dimensions[get_column_letter(number)].width = min(
+                    max(10, longest + 2), 60
+                )
             for row in sheet.iter_rows(min_row=2):
                 for cell in row:
                     if hasattr(cell.value, "year"):
                         cell.number_format = "yyyy-mm-dd hh:mm:ss"
         # Highlight affected series on the Summary sheet.
         sheet = writer.sheets["Summary"]
-        status_col = list(frames["Summary"].columns).index("Status") + 1 if len(frames["Summary"]) else None
+        status_col = (
+            list(frames["Summary"].columns).index("Status") + 1
+            if len(frames["Summary"])
+            else None
+        )
         if status_col:
             for row in sheet.iter_rows(min_row=2):
                 if row[status_col - 1].value == "AFFECTED":
@@ -467,21 +497,36 @@ def main() -> None:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     ap.add_argument("files", help="list file of archive HTS files, or one File.hts")
-    ap.add_argument("--config", help="hydrobot config with provider_params (for archive_base_url)")
+    ap.add_argument(
+        "--config", help="hydrobot config with provider_params (for archive_base_url)"
+    )
     ap.add_argument("--base-url", help="archive server URL, if not in the config")
     ap.add_argument("--out", default="recorder_time_audit.xlsx")
     ap.add_argument("--tolerance-hours", type=float, default=24.0)
-    ap.add_argument("--workers", type=int, default=4, help="parallel sites (default 4; 1 is gentlest)")
+    ap.add_argument(
+        "--workers",
+        type=int,
+        default=4,
+        help="parallel sites (default 4; 1 is gentlest)",
+    )
     ap.add_argument("--timeout", type=int, default=120, help="seconds per request")
     ap.add_argument("--site-filter", help="only sites whose name contains this text")
-    ap.add_argument("--limit-sites", type=int, help="only the first N sites of each file (for a trial)")
-    ap.add_argument("--list-only", action="store_true", help="show check series names; read no data")
+    ap.add_argument(
+        "--limit-sites",
+        type=int,
+        help="only the first N sites of each file (for a trial)",
+    )
+    ap.add_argument(
+        "--list-only", action="store_true", help="show check series names; read no data"
+    )
     args = ap.parse_args()
 
     default_url = args.base_url
     if args.config and not default_url:
         with open(args.config) as f:
-            default_url = yaml.safe_load(f).get("provider_params", {}).get("archive_base_url")
+            default_url = (
+                yaml.safe_load(f).get("provider_params", {}).get("archive_base_url")
+            )
     files = parse_check_list(args.files, default_url)
 
     from whurl.client import HilltopClient
@@ -493,14 +538,25 @@ def main() -> None:
     try:
         for base_url, hts in files:
             print(f"\n=== {hts}   ({base_url})")
-            client = HilltopClient(base_url=base_url, hts_endpoint=hts, timeout=args.timeout)
+            client = HilltopClient(
+                base_url=base_url, hts_endpoint=hts, timeout=args.timeout
+            )
             file_summary_start = len(summary)
             try:
                 sites = list_sites(client.session, base_url, hts)
             except Exception as error:
                 print(f"FAILED to list sites: {type(error).__name__}: {error}")
-                errors.append({"File": hts, "Site": "", "Check series": "(site list)", "Problem": str(error)[:500]})
-                overview.append({"File": hts, "Sites scanned": 0, "Status": "COULD NOT READ"})
+                errors.append(
+                    {
+                        "File": hts,
+                        "Site": "",
+                        "Check series": "(site list)",
+                        "Problem": str(error)[:500],
+                    }
+                )
+                overview.append(
+                    {"File": hts, "Sites scanned": 0, "Status": "COULD NOT READ"}
+                )
                 client.close()
                 continue
             if args.site_filter:
@@ -513,20 +569,26 @@ def main() -> None:
             if args.list_only:
                 for site in sites:
                     try:
-                        series, seen = check_series_for(client.session, base_url, hts, site)
+                        series, seen = check_series_for(
+                            client.session, base_url, hts, site
+                        )
                     except Exception as error:
                         print(f"  {site}: FAILED {error}")
                         continue
                     tstypes.update(seen)
                     for item in series:
-                        print(f"  {site}: {item['data_source']!r}  will try: {item['candidates']}")
+                        print(
+                            f"  {site}: {item['data_source']!r}  will try: {item['candidates']}"
+                        )
                 print(f"TSTypes seen in this file: {dict(tstypes)}")
                 client.close()
                 continue
 
             with ThreadPoolExecutor(max_workers=max(1, args.workers)) as pool:
                 jobs = {
-                    pool.submit(audit_site, client.session, base_url, hts, site, tolerance): site
+                    pool.submit(
+                        audit_site, client.session, base_url, hts, site, tolerance
+                    ): site
                     for site in sites
                 }
                 for done, job in enumerate(as_completed(jobs), start=1):
@@ -535,7 +597,9 @@ def main() -> None:
                     details += result["details"]
                     errors += result["errors"]
                     tstypes.update(result["tstypes"])
-                    affected = sum(s["Status"] == "AFFECTED" for s in result["summaries"])
+                    affected = sum(
+                        s["Status"] == "AFFECTED" for s in result["summaries"]
+                    )
                     print(
                         f"[{done}/{len(sites)}] {jobs[job]}: {len(result['summaries'])} check "
                         f"series, {affected} affected, {len(result['errors'])} errors"
@@ -546,7 +610,11 @@ def main() -> None:
             overview.append(
                 {
                     "File": hts,
-                    "Status": "AFFECTED" if any(s["Status"] == "AFFECTED" for s in mine) else "clean",
+                    "Status": (
+                        "AFFECTED"
+                        if any(s["Status"] == "AFFECTED" for s in mine)
+                        else "clean"
+                    ),
                     "Sites scanned": len(sites),
                     "Check series found": len(mine),
                     "Series with data": sum(s["Check records"] > 0 for s in mine),
@@ -557,7 +625,9 @@ def main() -> None:
                 }
             )
             if not mine:
-                print(f"No check series found. TSTypes the server listed: {dict(tstypes)}")
+                print(
+                    f"No check series found. TSTypes the server listed: {dict(tstypes)}"
+                )
     except KeyboardInterrupt:
         print("\nInterrupted: writing what has been collected so far.")
 
@@ -570,26 +640,38 @@ def main() -> None:
         ("Run started", started.strftime("%Y-%m-%d %H:%M:%S")),
         ("Run finished", datetime.now().strftime("%Y-%m-%d %H:%M:%S")),
         ("Files", "; ".join(hts for _, hts in files)),
-        ("Flag a record when Recorder Time is more than (hours) from the check time", args.tolerance_hours),
+        (
+            "Flag a record when Recorder Time is more than (hours) from the check time",
+            args.tolerance_hours,
+        ),
         ("Blank Recorder Times", "counted, not flagged"),
         ("Site filter", args.site_filter or "(none)"),
         ("Site limit per file", args.limit_sites or "(none)"),
-        ("Note", "Read-only. Recorder Time is the integer exactly as the server sent it."),
+        (
+            "Note",
+            "Read-only. Recorder Time is the integer exactly as the server sent it.",
+        ),
     ]
     messages = write_workbook(args.out, overview, summary, details, errors, about)
 
     print("\n" + "=" * 70)
     for row in overview:
-        print(f"{row['File']}: {row.get('Status')}  "
-              f"{row.get('Series affected', 0)} series affected, "
-              f"{row.get('Flagged records', 0):,} flagged records")
-    print(f"{len(details):,} flagged records in {sum(s['Status'] == 'AFFECTED' for s in summary)} "
-          f"series; {len(errors)} errors")
+        print(
+            f"{row['File']}: {row.get('Status')}  "
+            f"{row.get('Series affected', 0)} series affected, "
+            f"{row.get('Flagged records', 0):,} flagged records"
+        )
+    print(
+        f"{len(details):,} flagged records in {sum(s['Status'] == 'AFFECTED' for s in summary)} "
+        f"series; {len(errors)} errors"
+    )
     for message in messages:
         print(message)
     print(f"Wrote {args.out}")
     if errors:
-        print("Some things could not be read: see the Errors sheet before trusting a 'clean'.")
+        print(
+            "Some things could not be read: see the Errors sheet before trusting a 'clean'."
+        )
 
 
 if __name__ == "__main__":

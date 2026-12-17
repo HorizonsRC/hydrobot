@@ -40,18 +40,16 @@ class ResolveProvider(Protocol):
     """
 
     def last_processed_time(self, site: str, measurement: str) -> datetime | None:
-        """When processing should resume, or None if never archived. """
+        """When processing should resume, or None if never archived."""
         ...
 
     def get_site_info(self, site: str) -> SiteInfo:
         """Information about a site, including its short code."""
         ...
 
+
 def fill_run_config(
-    run: RunConfig,
-    provider: ResolveProvider,
-    *,
-    now: datetime
+    run: RunConfig, provider: ResolveProvider, *, now: datetime
 ) -> RunConfig:
     """Return a copy of ``run`` with ``to_date`` and ``from_date`` filled in.
 
@@ -118,11 +116,9 @@ def fill_run_config(
 
     return filled
 
+
 def resolve(
-    entry: RunConfig,
-    provider: ResolveProvider,
-    *,
-    now: datetime
+    entry: RunConfig, provider: ResolveProvider, *, now: datetime
 ) -> list[RunConfig]:
     """Expand a batch entry into run configs, then fill each one.
 
@@ -140,5 +136,6 @@ def _archive_measurement_name(run: RunConfig) -> str:
     that; otherwise the archive is assumed to use the normal name.
     """
     archive_name = run.get("archive_standard_measurement_name")
-    return archive_name if archive_name is not None else run["standard_measurement_name"]
-
+    return (
+        archive_name if archive_name is not None else run["standard_measurement_name"]
+    )

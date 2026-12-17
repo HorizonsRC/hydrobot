@@ -358,6 +358,7 @@ class TestWhenTheNameIsWrong:
         assert processor.standard_data.empty
         assert processor.standard_origin is None
 
+
 class FakeCheckHilltopClient(FakeHilltopClient):
     """The same fake client, pointed at the check HTS."""
 
@@ -429,4 +430,3 @@ class TestTheQualityAndCheckFakesMatchTheRealProvider:
         assert set(processor.check_data["Source"]) == {
             processor.check_origin["source_tag"]
         }
-

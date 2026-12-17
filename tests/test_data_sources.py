@@ -1,4 +1,5 @@
 """Test the data_sources module."""
+
 from annalist.annalist import Annalist
 
 import hydrobot.data_sources as data_sources

@@ -46,6 +46,7 @@ ROWS = [
 START = datetime(2025, 1, 1, 0, 0)
 END = datetime(2025, 1, 1, 1, 0)
 
+
 def build(*, check_measurement=CHECK_MEASUREMENT, **provider_options):
     """Return ``(processor, provider)`` for a run with a check measurement."""
     provider = FakeProvider(**provider_options)
@@ -136,6 +137,7 @@ class TestImportQuality:
 
         with pytest.raises(DataProviderError, match="two series"):
             processor.import_quality()
+
 
 class TestImportCheck:
     """Importing check data."""
@@ -395,7 +397,3 @@ class TestLoadData:
         processor.load_data()
 
         assert not provider.closed
-
-
-
-

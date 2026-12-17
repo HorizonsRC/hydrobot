@@ -1,7 +1,7 @@
 """Build a data provider from the ``provider`` / ``provider_params`` config keys.
 
 Knowing which class goes with which provider name is source-specific, so it
-lives here in the provider layer and not in the orchestrator. 
+lives here in the provider layer and not in the orchestrator.
 """
 
 from collections.abc import Mapping
@@ -14,7 +14,7 @@ PROVIDER_NAMES = ("horizons",)
 
 def build_provider(config: Mapping[str, Any]):
     """Build the provider a config asks for.
-    
+
     The caller owns the provider: build it once, reuse it for every read, and
     close it when finished (``with build_provider(config) as provider:``).
 
@@ -46,7 +46,7 @@ def build_provider(config: Mapping[str, Any]):
     if name not in PROVIDER_NAMES:
         raise ValueError(
             f"Unknown data provider {name!r}. Known providers: {list(PROVIDER_NAMES)}."
-        )   
+        )
     params = config.get("provider_params")
     if not isinstance(params, Mapping):
         raise ValueError(

@@ -270,10 +270,14 @@ def extract_rows(text: str) -> list[dict]:
             int(info.get("ItemNumber")): info.findtext("ItemName")
             for info in source.findall("ItemInfo")
         }
-        recorder_item = next((n for n, name in names.items() if name == "Recorder Time"), None)
+        recorder_item = next(
+            (n for n, name in names.items() if name == "Recorder Time"), None
+        )
         value_item = min(names) if names else None
         if recorder_item is None:
-            print(f"  (series {source.get('Name')!r} has no Recorder Time item: {names})")
+            print(
+                f"  (series {source.get('Name')!r} has no Recorder Time item: {names})"
+            )
             continue
         for entry in data.findall("E"):
             stamp = entry.findtext("T")
@@ -323,7 +327,9 @@ def classify(row: dict) -> str:
 
 def describe_diff(seconds: int) -> str:
     """A difference in seconds, as seconds, days and years."""
-    return f"{seconds} s = {seconds / ONE_DAY:,.2f} days = {seconds / 31556952:,.3f} years"
+    return (
+        f"{seconds} s = {seconds / ONE_DAY:,.2f} days = {seconds / 31556952:,.3f} years"
+    )
 
 
 def analyse(label: str, url: str, text: str, show: int) -> list[dict]:
@@ -342,7 +348,9 @@ def analyse(label: str, url: str, text: str, show: int) -> list[dict]:
     for row in rows:
         row["verdict"] = classify(row)
     counts = Counter(row["verdict"] for row in rows)
-    print(f"{len(rows)} check records, {rows[0]['check_time']} to {rows[-1]['check_time']}")
+    print(
+        f"{len(rows)} check records, {rows[0]['check_time']} to {rows[-1]['check_time']}"
+    )
     for verdict, count in sorted(counts.items(), key=lambda item: -item[1]):
         print(f"  {count:6d}  {verdict}")
 
@@ -372,9 +380,13 @@ def analyse(label: str, url: str, text: str, show: int) -> list[dict]:
             print(f"(No records before {WRAP_DATE}, so that test can't be made here.)")
         # Which bad rows have the top bit cleared?
         cleared = sum(
-            r["stored"] == (r["check_mow"] & 0x7FFFFFFF) for r in bad if r["stored"] >= 0
+            r["stored"] == (r["check_mow"] & 0x7FFFFFFF)
+            for r in bad
+            if r["stored"] >= 0
         )
-        print(f"Bad rows where stored == check_mowsecs & 0x7FFFFFFF: {cleared} of {len(bad)}")
+        print(
+            f"Bad rows where stored == check_mowsecs & 0x7FFFFFFF: {cleared} of {len(bad)}"
+        )
 
     good = [row for row in rows if row["verdict"].startswith("ok")]
     if good and bad:
@@ -443,7 +455,9 @@ def whurl_agreement(label: str, text: str, rows: list[dict]) -> None:
         print(f"whurl agrees with plain arithmetic on all {len(ours)} rows.")
         print("-> the parser is not what turns a good integer into a bad date.")
     else:
-        print(f"whurl DISAGREES with plain arithmetic on {len(different)} of {len(ours)}")
+        print(
+            f"whurl DISAGREES with plain arithmetic on {len(different)} of {len(ours)}"
+        )
         for a, b in different[:5]:
             print(f"   arithmetic says {a}, whurl says {b}")
 
@@ -459,8 +473,10 @@ def compare_sources(raw_rows: list[dict], archive_rows: list[dict], show: int) -
     raw = {row["check_mow"]: row for row in raw_rows}
     archive = {row["check_mow"]: row for row in archive_rows}
     both = sorted(set(raw) & set(archive))
-    print(f"in both: {len(both)}   only in raw: {len(set(raw) - set(archive))}   "
-          f"only in archive: {len(set(archive) - set(raw))}")
+    print(
+        f"in both: {len(both)}   only in raw: {len(set(raw) - set(archive))}   "
+        f"only in archive: {len(set(archive) - set(raw))}"
+    )
     differing = [m for m in both if raw[m]["stored"] != archive[m]["stored"]]
     print(f"of the shared check times, Recorder Time differs for {len(differing)}")
     for m in differing[:show]:
@@ -476,13 +492,25 @@ def compare_sources(raw_rows: list[dict], archive_rows: list[dict], show: int) -
 
 def main() -> None:
     """Run the parts that apply."""
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     ap.add_argument("config", nargs="?")
     ap.add_argument("site", nargs="?")
-    ap.add_argument("check_measurement", nargs="?", help='e.g. "Check Pressure [Atmospheric Pressure]"')
-    ap.add_argument("--days", type=int, default=365, help="how far back to read (default 365)")
-    ap.add_argument("--show", type=int, default=10, metavar="N", help="example rows to print")
-    ap.add_argument("--selftest-only", action="store_true", help="only part 1; needs no server")
+    ap.add_argument(
+        "check_measurement",
+        nargs="?",
+        help='e.g. "Check Pressure [Atmospheric Pressure]"',
+    )
+    ap.add_argument(
+        "--days", type=int, default=365, help="how far back to read (default 365)"
+    )
+    ap.add_argument(
+        "--show", type=int, default=10, metavar="N", help="example rows to print"
+    )
+    ap.add_argument(
+        "--selftest-only", action="store_true", help="only part 1; needs no server"
+    )
     args = ap.parse_args()
 
     show_environment()
@@ -490,7 +518,9 @@ def main() -> None:
     if args.selftest_only:
         return
     if not (args.config and args.site and args.check_measurement):
-        ap.error("give CONFIG.yaml, a site and a check measurement (or --selftest-only)")
+        ap.error(
+            "give CONFIG.yaml, a site and a check measurement (or --selftest-only)"
+        )
 
     with open(args.config) as f:
         params = yaml.safe_load(f)["provider_params"]
@@ -498,13 +528,21 @@ def main() -> None:
     from_date = to_date - timedelta(days=args.days)
 
     heading("2. WHAT THE SERVER HOLDS (raw XML, Recorder Time integer as sent)")
-    sources = [("CHECK HTS (raw data)", params["base_url"], params["check_hts_filename"])]
+    sources = [
+        ("CHECK HTS (raw data)", params["base_url"], params["check_hts_filename"])
+    ]
     if params.get("archive_base_url") and params.get("archive_check_hts_filename"):
         sources.append(
-            ("ARCHIVE", params["archive_base_url"], params["archive_check_hts_filename"])
+            (
+                "ARCHIVE",
+                params["archive_base_url"],
+                params["archive_check_hts_filename"],
+            )
         )
     else:
-        print("(no archive_base_url / archive_check_hts_filename in the config: archive skipped)")
+        print(
+            "(no archive_base_url / archive_check_hts_filename in the config: archive skipped)"
+        )
 
     fetched = {}
     for label, base_url, hts in sources:
@@ -522,10 +560,14 @@ def main() -> None:
         whurl_agreement(label, text, rows)
 
     if len(fetched) == 2:
-        compare_sources(fetched["CHECK HTS (raw data)"][1], fetched["ARCHIVE"][1], args.show)
+        compare_sources(
+            fetched["CHECK HTS (raw data)"][1], fetched["ARCHIVE"][1], args.show
+        )
 
     heading("SUMMARY")
-    print(f"1. this machine's write path: {'fine' if selftest_ok else 'WRONG, see part 1'}")
+    print(
+        f"1. this machine's write path: {'fine' if selftest_ok else 'WRONG, see part 1'}"
+    )
     for label, (_, rows) in fetched.items():
         bad = sum(row["verdict"].startswith("BAD") for row in rows)
         print(f"2. {label}: {bad} bad of {len(rows)} records")

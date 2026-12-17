@@ -378,6 +378,7 @@ ROWS = [
     ("2025-02-01 09:00", 1010.5, "2025-02-01 09:02", ""),
 ]
 
+
 class TestTheCheckFrame:
     """The check frame."""
 
@@ -524,7 +525,7 @@ class TestAnImplausibleRecorderTime:
         """The value is left exactly as it was."""
         result = check_frame(make_check([self.BAD]), item_name=CHECK_ITEM)
 
-        assert result.data["Recorder Time"].iloc[0] ==  pd.Timestamp("1957-10-14 14:34")
+        assert result.data["Recorder Time"].iloc[0] == pd.Timestamp("1957-10-14 14:34")
 
     def test_only_the_bad_record_is_reported(self):
         """Only the bad record is reported."""

@@ -60,10 +60,16 @@ writes into HTS; separate tool), **Annalist** (audit log of method calls).
 
 ## 3. Workflow and where code fits (Gen 500 scope)
 
-Per batch (one batch number is, we infer, one data source covering many sites; confirmed by the
+Per batch (one batch number is one data source covering many sites; confirmed by the
 Gen 500 scope): setup, process, review, edit, commit, manual checks, archive, check
 archive. Setup, process, review and edit repeat until the analyst is happy.
 
+- **Setup** resolves each batch entry into run configs and writes one file per
+  run. This is where `resolve()` lives, so `to_date` ("now") freezes at setup.
+- **Process** runs each run from its saved config. First run and reprocess are
+  the same path.
+- A failure in one site must not stop the batch: the orchestrator catches errors
+  per run and records them (the SQL log has one row per site and data source).
 - Hydrobot writes `data.xml`; Shadoof loads it into the site's `data.hts` (confirmed).
   Provider "export" is therefore just serialising XML (whurl `to_xml()`), not writing
   to the source, and no write capability is needed.
@@ -533,9 +539,9 @@ must not contain (section 2). Whoever builds a provider closes it.
   Setup does not do this yet (no batch config reader), so for now only hand-written
   files like the AP prototype work.
 
-**`Recorder Time` (for `import_check`) (done)** It is used: copied into check data and
-exported to XML. It is passed through untouched, and `check_frame` reports a warning
-
+**`report.html`.** The review report (collated data plus charts) needs a more or less
+complete rewrite. It is not designed yet and not part of the processor or batch work
+above.
 
 **`Recorder Time` (for `import_check`) (done).** It is used: copied into check data and
 exported to XML. It is passed through untouched, and `check_frame` reports a warning
@@ -565,7 +571,7 @@ happened to it step by step; why this QC code and from which rule; which check
 data supported it; which processing issues overlap it; which run config and
 software versions produced it. 
 
-###Reproducibility policy ("good enough")
+### Reproducibility policy ("good enough")
 
 Aim: for any batch, say exactly what produced its output and, where feasible, rebuild it,
 without storing much beyond the data itself. Rerunning the code can reproduce the

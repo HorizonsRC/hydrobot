@@ -6,6 +6,7 @@ for fetching ``std`` and ``qual`` (see ``last_processed_time``).
 
 import pandas as pd
 
+
 def resume_point(std: pd.DataFrame, qual: pd.Series) -> pd.Timestamp | None:
     """Return the time from which new processing should resume.
 

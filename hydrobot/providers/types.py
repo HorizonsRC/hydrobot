@@ -38,23 +38,23 @@ class CheckData(BaseModel):
 
 
 class SourceNotSupportedError(DataProviderError):
-    """The provider has no check source with the tag it was asked for"""
+    """The provider has no check source with the tag it was asked for."""
 
 
 class CheckSourceData(BaseModel):
     """Check-like readings from one named check source, e.g. ``SOE`` or ``INS``.
 
-    `data` is indexed by time. The columns `Value` (float64) is required.
-    `Comment` and `Recorder Time` are optional, and any other column is
-    source-specific (`Logger DO`, say) and is passed through untouched.
-    `metadata["origin"]` is always set. `metadata["units"]` is optional.
+    ``data`` is indexed by time. The columns ``Value`` (float64) is required.
+    ``Comment`` and ``Recorder Time`` are optional, and any other column is
+    source-specific (``Logger DO``, say) and is passed through untouched.
+    ``metadata["origin"]`` is always set. ``metadata["units"]`` is optional.
     """
 
     model_config = ConfigDict(arbitrary_types_allowed=True)
 
     data: pd.DataFrame
     metadata: dict[str, Any] = {}
-    
+
 
 class QualityData(BaseModel):
     """A quality series: one column of integer quality codes, by time."""

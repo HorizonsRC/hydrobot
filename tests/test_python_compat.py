@@ -11,6 +11,7 @@ every ``Pandas4Warning`` (something that stops working in pandas 4) into a test
 failure, for any code a test runs. These tests cover what that cannot: code no
 test runs, and things that are not pandas.
 """
+
 from pandas.tests.indexing.multiindex.test_indexing_slow import m
 
 import ast

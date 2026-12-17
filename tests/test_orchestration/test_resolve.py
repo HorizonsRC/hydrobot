@@ -71,11 +71,7 @@ class FailingProvider:
 
 def make_run(**overrides):
     """A minimal run config; keyword arguments add or replace fields."""
-    run = {
-        "site": "Site A",
-        "site_code": "SA",
-        "standard_measurement_name": "Rainfall"
-    }
+    run = {"site": "Site A", "site_code": "SA", "standard_measurement_name": "Rainfall"}
     run.update(overrides)
     return run
 
@@ -94,9 +90,7 @@ def test_missing_to_date_defaults_to_now():
 def test_explicit_to_date_is_kept():
     # A to_date the user chose must never be replaced by "now".
     provider = FakeProvider({("Site A", "Rainfall"): LAST_RUN})
-    filled = fill_run_config(
-        make_run(to_date="2025-12-31 00:00"), provider, now=NOW
-    )
+    filled = fill_run_config(make_run(to_date="2025-12-31 00:00"), provider, now=NOW)
     assert filled["to_date"] == "2025-12-31 00:00"
 
 
@@ -115,7 +109,7 @@ def test_missing_from_date_comes_from_provider():
     # The provider says processing got to 22 Oct 2025 11:00, so that's where
     # the next run starts. It should be asked about this run's site and its
     # standard measurement name.
-    provider=FakeProvider({("Site A", "Rainfall"): LAST_RUN})
+    provider = FakeProvider({("Site A", "Rainfall"): LAST_RUN})
     filled = fill_run_config(make_run(), provider, now=NOW)
     assert filled["from_date"] == "2025-10-22 11:00"
     assert provider.calls == [("Site A", "Rainfall")]
@@ -127,9 +121,7 @@ def test_explicit_from_date_is_kept_and_provider_not_asked():
     # call would raise KeyError. (This is also how a user's edited run config
     # gets reprocessed without being second-guessed.)
     provider = FakeProvider({})
-    filled = fill_run_config(
-        make_run(from_date="2025-01-01 00:00"), provider, now=NOW
-    )
+    filled = fill_run_config(make_run(from_date="2025-01-01 00:00"), provider, now=NOW)
     assert filled["from_date"] == "2025-01-01 00:00"
     assert provider.calls == []
 
@@ -156,9 +148,7 @@ def test_seconds_are_dropped_from_from_date():
     # Dates are written to the minute, so 11:0035 becomes 11:00. That
     # restarts a few seconds early rather than late, which is the safe
     # direction (it can only reprocess a little, never skip data).
-    provider = FakeProvider(
-        {("Site A", "Rainfall"): datetime(2025, 10, 22, 11, 0, 35)}
-    )
+    provider = FakeProvider({("Site A", "Rainfall"): datetime(2025, 10, 22, 11, 0, 35)})
     filled = fill_run_config(make_run(), provider, now=NOW)
     assert filled["from_date"] == "2025-10-22 11:00"
 
@@ -249,7 +239,7 @@ def test_resolve_with_from_date_given_never_asks_the_provider():
     }
     provider = FakeProvider({})  # any question would raise KeyError
     runs = resolve(entry, provider, now=NOW)
-    assert[r["from_date"] for r in runs] == ["2025-06-01 00:00"] * 2
+    assert [r["from_date"] for r in runs] == ["2025-06-01 00:00"] * 2
     assert provider.calls == []
 
 

@@ -12,6 +12,7 @@ https://github.com/melisekm/htmlmerger/tree/feature/encoding
 This is not legal advice
 I Do Not Own the Rights to this Music
 """
+
 from collections.abc import Generator
 from pathlib import Path
 
@@ -43,9 +44,9 @@ class HtmlMerger:
 
     def __init__(
         self,
-        files: list[Path | str]
-        | Generator[Path, None, None]
-        | Generator[str, None, None] = None,
+        files: (
+            list[Path | str] | Generator[Path, None, None] | Generator[str, None, None]
+        ) = None,
         input_directory: Path | str = None,
         output_file: Path | str = Path("merged.html"),
         encoding: str = None,

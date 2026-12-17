@@ -106,9 +106,9 @@ def rainfall_nems_site_matrix(site):
         if (not pd.isna(dist_pr)) and (125 <= int(dist_pr) <= 205):
             output_dict["Orifice Diameter - Primary Reference Gauge"] = 0
         else:
-            output_dict[
-                "Orifice Diameter - Primary Reference Gauge"
-            ] = 3  # including nan
+            output_dict["Orifice Diameter - Primary Reference Gauge"] = (
+                3  # including nan
+            )
         # Orifice height - Intensity Gauge
         height_ig = matrix_dict["Orifice Height - Intensity Gauge"]
         if pd.isna(height_ig):

@@ -64,6 +64,7 @@ class TestHorizonsSqlHost:
         with pytest.raises(settings.MissingSettingError):
             settings.horizons_sql_host()
 
+
 class TestHorizonsDatabaseNames:
     """Test settings.horizons_survey123_db and settings.horizons_hilltop_db."""
 
@@ -94,6 +95,3 @@ class TestMissingSettingError:
     def test_is_a_runtime_error(self):
         """Callers that only catch broad errors still catch this."""
         assert issubclass(settings.MissingSettingError, RuntimeError)
-
-
-

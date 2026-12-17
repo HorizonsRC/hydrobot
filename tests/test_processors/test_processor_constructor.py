@@ -317,4 +317,3 @@ class TestStartingState:
         assert len(issues) == 1
         assert issues["comment"].iloc[0] == f"Hydrobot Version: {hydrobot.__version__}"
         assert issues["message_type"].iloc[0] == "info"
-

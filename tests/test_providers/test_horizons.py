@@ -16,7 +16,6 @@ The data shapes copy what whurl really returns, e.g. one column named after
 the measurement (the value) plus a "Quality" column, indexed by timestamp.
 """
 
-
 from datetime import datetime
 from types import SimpleNamespace
 from urllib.parse import quote
@@ -74,7 +73,6 @@ def fake_request_class(monkeypatch):
     monkeypatch.setattr(horizons_module, "GetDataRequest", FakeGetDataRequest)
 
 
-
 # A copy of the provider_params block from a real hydrobot YAML config.
 # If the YAML keys and HorizonsProviderConfig ever drift apart, the first
 # test below fails.
@@ -84,7 +82,7 @@ YAML_PROVIDER_PARAMS = {
     "check_hts_filename": "HydrobotCheckData.hts",
     "archive_base_url": "http://archample.invalid/",
     "archive_standard_hts_filename": "Archive.hts",
-    "archive_check_hts_filename": "Archive.hts"
+    "archive_check_hts_filename": "Archive.hts",
 }
 
 
@@ -154,7 +152,7 @@ class FakeArchive(ClosableFake):
         self.errors = errors or {}
         # The data source name the "server" reports (see the bracketed-name test).
         self.data_source = data_source
-        self.calls = [] # each get_data call's keyword arguments, in order
+        self.calls = []  # each get_data call's keyword arguments, in order
 
     def get_data(self, **kwargs):
         self._check_open()
@@ -175,14 +173,17 @@ def provider_with(archive):
     real ``__init__`` would build real HilltopClients, we skip that and set
     only the one attribute ``last_processed_time`` uses.
     """
-    p = object.__new__(HorizonsProvider) # skip __init__: no real clients
+    p = object.__new__(HorizonsProvider)  # skip __init__: no real clients
     p.archive_client = archive
     return p
+
 
 def timestamps(*times):
     return pd.DatetimeIndex(times, name="DateTime")
 
+
 # --- construction and conformance ------------------------------------------------
+
 
 def test_builds_from_yaml_provider_params():
     # Uses the REAL __init__ (and so real HilltopClients, which don't touch
@@ -230,7 +231,7 @@ def test_real_archive_example_resumes_at_checkpoint():
     # "missing record" checkpoint at 22 Oct 11:00. Processing got as far as the
     # checkpoint, so that's where we resume.
     qual = pd.DataFrame({MEAS: [100]}, index=timestamps("2025-10-22 11:00:00"))
-    std = pd.DataFrame() # nothing in the standard series after the checkpoint
+    std = pd.DataFrame()  # nothing in the standard series after the checkpoint
     archive = FakeArchive(qual, std)
 
     result = provider_with(archive).last_processed_time(SITE, MEAS)
@@ -265,7 +266,7 @@ def test_std_fetch_starts_at_last_quality_entry_and_asks_for_quality():
     qual_call, std_call = arch.calls  # exactly two calls, in this order
 
     assert qual_call["ts_type"] == "StdQualSeries"
-    assert "from_datetime" not in qual_call # no range: latest entry only
+    assert "from_datetime" not in qual_call  # no range: latest entry only
     assert std_call["ts_type"] == "StdSeries"
     assert std_call["show_quality"] == "Yes"
     assert std_call["from_datetime"] == pd.Timestamp("2025-01-01 00:00")
@@ -327,6 +328,7 @@ class DuplicatingArchive(FakeArchive):
         response.measurements.append(response.measurements[0])
         return response
 
+
 def test_multiple_matching_measurements_is_an_error():
     qual = pd.DataFrame({MEAS: [600]}, index=timestamps("2025-01-01 00:00"))
     archive = DuplicatingArchive(qual, pd.DataFrame())
@@ -338,9 +340,7 @@ def test_multiple_matching_measurements_is_an_error():
 def test_quality_frame_with_extra_columns_is_an_error():
     # The quality series should be a single column of codes. Two columns means
     # we're not looking at what we think we are, so don't guess which to use.
-    qual = pd.DataFrame(
-        {"a": [1], "b": [2]}, index=timestamps("2025-01-01 00:00")
-    )
+    qual = pd.DataFrame({"a": [1], "b": [2]}, index=timestamps("2025-01-01 00:00"))
 
     with pytest.raises(DataProviderError, match="single quality"):
         provider_with(FakeArchive(qual, pd.DataFrame())).last_processed_time(SITE, MEAS)
@@ -370,6 +370,7 @@ SITE_INFO_XML = """<?xml version="1.0" ?>
 <SiteID>340</SiteID>
 </Site>
 </HilltopServer>"""
+
 
 class FakeSiteClient:
     """Stands in for HilltopClient for site-info requests only."""
@@ -413,7 +414,6 @@ def test_site_code_field_is_configurable():
     # Another council (or a renamed field) just changes the setting.
     p = provider_with_sites([(SITE, {"Code": "TCO"})], field="Code")
     assert p.get_site_info(SITE).code == "TCO"
-
 
 
 def test_missing_code_field_lists_what_is_available():
@@ -467,7 +467,8 @@ def test_real_site_info_xml_through_whurls_parser():
     info = p.get_site_info("Manawatu at Teachers College")
 
     assert info.code == "TCO"
-    assert info.metadata["ShortName"] == "Hor-0034" # other fields kept
+    assert info.metadata["ShortName"] == "Hor-0034"  # other fields kept
+
 
 # -----------------------------------------------------------------------------
 # get_standard
@@ -480,8 +481,9 @@ def test_real_site_info_xml_through_whurls_parser():
 START, END = pd.Timestamp("2025-01-01"), pd.Timestamp("2025-01-02")
 
 
-def std_measurement(data_source="Atmospheric Pressure", ts_type="StdSeries",
-                    divisor=None, df=None):
+def std_measurement(
+    data_source="Atmospheric Pressure", ts_type="StdSeries", divisor=None, df=None
+):
     """One <Measurement> as whurl would parse it, with a single item"""
     if df is None:
         df = pd.DataFrame(
@@ -510,7 +512,6 @@ def std_measurement(data_source="Atmospheric Pressure", ts_type="StdSeries",
 FIXED_NOW = datetime(2026, 10, 19, 9, 30)
 
 
-
 class FakeStandardClient(ClosableFake):
     """Stands in for HilltopClient; returns the measurements you give it.
 
@@ -527,7 +528,7 @@ class FakeStandardClient(ClosableFake):
     hts_endpoint = "RawLoggerNet.hts"
 
     def __init__(self, measurements, error=None):
-        self.measurements=measurements
+        self.measurements = measurements
         self.error = error
         self.calls = []
         self.last_url = None
@@ -656,8 +657,9 @@ def test_duplicate_standard_series_is_an_error():
 # ---------------------------------------------------------------------------
 
 
-def qual_measurement(data_source="Atmospheric Pressure", ts_type="StdQualSeries",
-                     codes=(600, 100)):
+def qual_measurement(
+    data_source="Atmospheric Pressure", ts_type="StdQualSeries", codes=(600, 100)
+):
     """One quality <Measurement> as whurl parses it (values are floats)."""
     df = pd.DataFrame(
         {"Atmospheric Pressure": [float(c) for c in codes]},
@@ -779,12 +781,17 @@ def test_check_metadata_is_in_column_order_not_xml_order():
     p = provider_with_check(parsed_check_response())
     meta = p.get_check(SITE, CHECK_NAME, START, END).metadata
     assert [i["item_name"] for i in meta["items"]] == [
-        "Check Pressure", "Recorder Time", "Comment",
+        "Check Pressure",
+        "Recorder Time",
+        "Comment",
     ]
     assert [i["item_format"] for i in meta["items"]] == ["F", "D", "S"]
     assert meta["items"][0] == {
-        "item_name": "Check Pressure", "item_format": "F", "divisor": 1,
-        "units": "hPa", "number_format": "####.#",
+        "item_name": "Check Pressure",
+        "item_format": "F",
+        "divisor": 1,
+        "units": "hPa",
+        "number_format": "####.#",
     }
     assert meta["item_format"] == "45"
 
@@ -801,7 +808,11 @@ def test_no_check_data_is_empty_not_an_error():
     # Nothing in range, or only some other data source: reported by the
     # caller, never raised here. There is no fallback to another name.
     for returned in ([], None):
-        assert provider_with_check(returned).get_check(SITE, CHECK_NAME, START, END).data.empty
+        assert (
+            provider_with_check(returned)
+            .get_check(SITE, CHECK_NAME, START, END)
+            .data.empty
+        )
     other = parsed_check_response()
     other[0].data_source.name = "Something Else"
     assert provider_with_check(other).get_check(SITE, CHECK_NAME, START, END).data.empty
@@ -875,7 +886,9 @@ def test_origin_url_has_credentials_and_query_removed():
     # A base URL might carry a password or a token. Origin ends up in files
     # and logs, so only scheme, host, port and path are kept.
     p = provider_returning([std_measurement()])
-    p.client.base_url = "https://analyst:speven2@hilltop.example.nz:8443/data?token=abc123"
+    p.client.base_url = (
+        "https://analyst:speven2@hilltop.example.nz:8443/data?token=abc123"
+    )
     origin = p.get_standard(SITE, MEAS, START, END).metadata["origin"]
     assert origin["base_url"] == "https://hilltop.example.nz:8443/data"
     assert "speven2" not in str(origin) and "abc123" not in str(origin)
@@ -920,7 +933,9 @@ def test_request_url_is_kept_even_when_nothing_was_found():
     # An empty result is exactly when you most want to re-run the request in a
     # browser and see what the server says.
     result = provider_returning([]).get_standard(SITE, MEAS, START, END)
-    assert result.metadata["origin"]["request_url"].startswith("http://example.invalid/")
+    assert result.metadata["origin"]["request_url"].startswith(
+        "http://example.invalid/"
+    )
 
 
 def test_request_url_has_credentials_removed_but_keeps_the_query_untouched():
@@ -953,8 +968,21 @@ def test_ordinary_hilltop_parameters_are_never_mistaken_for_secrets():
     # Hilltop actually uses must survive untouched.
     from hydrobot.providers.horizons import _public_request_url
 
-    names = ["Service", "Request", "Site", "Measurement", "From", "To", "TSType",
-             "Internal", "Method", "Alignment", "ShowQuality", "Collection", "Format"]
+    names = [
+        "Service",
+        "Request",
+        "Site",
+        "Measurement",
+        "From",
+        "To",
+        "TSType",
+        "Internal",
+        "Method",
+        "Alignment",
+        "ShowQuality",
+        "Collection",
+        "Format",
+    ]
     url = "http://h/x.hts?" + "&".join(f"{n}=v" for n in names)
     assert "REDACTED" not in _public_request_url(url)
 
@@ -1039,7 +1067,7 @@ def test_quality_delivered_as_text_is_understood():
     qual = pd.DataFrame({MEAS: [600]}, index=timestamps("2025-01-01 00:00"))
     std = pd.DataFrame(
         {MEAS: [1.0, 2.0, 3.0], "Quality": ["600", "0", ""]},
-            index=timestamps("2025-01-01 00:00", "2025-01-01 01:00", "2025-01-01 02:00"),
+        index=timestamps("2025-01-01 00:00", "2025-01-01 01:00", "2025-01-01 02:00"),
     )
     result = provider_with(FakeArchive(qual, std)).last_processed_time(SITE, MEAS)
     assert result == pd.Timestamp("2025-01-01 00:00")
@@ -1117,8 +1145,9 @@ def test_never_archived_is_none_even_when_the_server_says_no_data():
     # last_processed_time: the quality lookup hits "No data" for a series that
     # has never been archived. That means "never processed", not a failure.
     archive = FakeArchive(
-        pd.DataFrame(), pd.DataFrame(), errors={"StdQualSeries": no_data_error(),
-                                                "StdSeries": no_data_error()}
+        pd.DataFrame(),
+        pd.DataFrame(),
+        errors={"StdQualSeries": no_data_error(), "StdSeries": no_data_error()},
     )
     assert provider_with(archive).last_processed_time(SITE, MEAS) is None
 
@@ -1133,6 +1162,7 @@ def test_no_standard_data_after_the_last_quality_entry_still_resumes_there():
     assert provider_with(archive).last_processed_time(SITE, MEAS) == pd.Timestamp(
         "2025-10-22 11:00:00"
     )
+
 
 # -----------------------------------------------------------------------------
 # The three things the server says when "there is nothing"
@@ -1273,6 +1303,7 @@ class TestAWrongMeasurementName:
             p.get_standard(SITE, "Atmospheric Pressurk", START, END)
 
         assert raised.value.__cause__ is error
+
 
 class TestAWrongSiteName:
     """A wrong site name."""

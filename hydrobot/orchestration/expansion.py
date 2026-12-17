@@ -40,7 +40,7 @@ def expand_layers(entry: RunConfig) -> list[RunConfig]:
         layers = [entry["layer"]]
 
     if layers is None:
-        return[_strip_expansion_keys(entry)]
+        return [_strip_expansion_keys(entry)]
 
     template = entry.get("layer_expansion_template", {})
     runs = []

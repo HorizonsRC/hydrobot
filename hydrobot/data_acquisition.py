@@ -1,4 +1,5 @@
 """Main module."""
+
 from hilltoppy.mountain_top import Hilltop
 
 import pandas as pd
@@ -7,6 +8,7 @@ import xmltodict
 import yaml
 from whurl.client import HilltopClient
 from whurl.schemas.requests import GetDataRequest
+
 #
 # from hydrobot.data_structure import parse_xml
 
@@ -60,7 +62,7 @@ def get_data(
             measurement=measurement,
             from_datetime=from_date,
             to_datetime=to_date,
-            ts_type=tstype
+            ts_type=tstype,
         )
 
     return response
@@ -163,10 +165,7 @@ def get_server_dataframe(
     )
     url = req.gen_url()
 
-    with HilltopClient(
-        base_url=base_url,
-        hts_endpoint=hts
-    ) as client:
+    with HilltopClient(base_url=base_url, hts_endpoint=hts) as client:
         resp = client.get_data(
             site=site,
             measurement=measurement,
@@ -174,7 +173,6 @@ def get_server_dataframe(
             to_datetime=to_date,
             ts_type=tstype,
         )
-
 
     data_list = []
     if resp is not None:

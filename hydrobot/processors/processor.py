@@ -108,7 +108,7 @@ class Processor:
 
     """
 
-    @ClassLogger  # type:ignore
+    @ClassLogger  # type: ignore
     def __init__(self, run_config: dict, provider: DataProvider):
         """Construct all the necessary attributes for the Processor object.
 
@@ -221,8 +221,8 @@ class Processor:
         self._check_data = EMPTY_CHECK_DATA.copy()
         self._quality_data = EMPTY_QUALITY_DATA.copy()
         self.standard_origin = None  # set by load_data()
-        self.quality_origin = None # set by load_data(quality=True)
-        self.check_origin = None # set by load_data()
+        self.quality_origin = None  # set by load_data(quality=True)
+        self.check_origin = None  # set by load_data()
 
         (
             self.standard_item_name,
@@ -554,7 +554,9 @@ class Processor:
         noted as processing issues.
         """
         site = self._site if site is None else site
-        measurement = self._check_measurement_name if measurement is None else measurement
+        measurement = (
+            self._check_measurement_name if measurement is None else measurement
+        )
         if measurement is None:
             raise ValueError(
                 "No check measurement to read. Give one, or set "
@@ -571,7 +573,6 @@ class Processor:
         for note in frame.notes:
             self.report_processing_issue(**dataclasses.asdict(note))
         return frame, check
-
 
     @ClassLogger
     def import_check(
@@ -865,12 +866,12 @@ class Processor:
             self.quality_data.loc[pd.Timestamp(self.to_date), "Value"] = 0
             self.quality_data.loc[pd.Timestamp(self.from_date), "Code"] = "EMT"
             self.quality_data.loc[pd.Timestamp(self.to_date), "Code"] = "EMT, END"
-            self.quality_data.loc[
-                pd.Timestamp(self.from_date), "Details"
-            ] = "Empty data, start time set to qc200"
-            self.quality_data.loc[
-                pd.Timestamp(self.to_date), "Details"
-            ] = "Empty data, qc0 at end"
+            self.quality_data.loc[pd.Timestamp(self.from_date), "Details"] = (
+                "Empty data, start time set to qc200"
+            )
+            self.quality_data.loc[pd.Timestamp(self.to_date), "Details"] = (
+                "Empty data, qc0 at end"
+            )
         else:
             chk_frame = evaluator.check_data_quality_code(
                 self.standard_data["Value"],
@@ -1856,7 +1857,7 @@ class Processor:
             to_date = pd.Timestamp(self.to_date)
         profiles = data_acquisition.get_depth_profiles(
             self._base_url,
-            "HydrobotCheckData.hts", # Agnosticise
+            "HydrobotCheckData.hts",  # Agnosticise
             site,
             measurement,
             from_date,
@@ -1961,14 +1962,12 @@ class Processor:
         )
         blob_found = False
         if blob_list is None or len(blob_list) == 0:
-            raise ValueError(
-                f"""No item info found for these parameters: {[base_url,
+            raise ValueError(f"""No item info found for these parameters: {[base_url,
             check_hts_filename,
             site,
             check_measurement_name,
             from_date,
-            to_date]}"""
-            )
+            to_date]}""")
         else:
             data_source_options = []
             for blob in blob_list:

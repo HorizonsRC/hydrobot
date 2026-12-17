@@ -132,8 +132,12 @@ def test_header_lists_exactly_the_values_hydrobot_filled(tmp_path):
     path = setup(tmp_path)[0]
     header = yaml.safe_load(path.read_text())["setup"]
     assert header["filled_by_hydrobot"] == [
-        "from_date", "layer", "layer_label",
-        "site_code", "standard_measurement_name", "to_date",
+        "from_date",
+        "layer",
+        "layer_label",
+        "site_code",
+        "standard_measurement_name",
+        "to_date",
     ]
 
 
@@ -151,7 +155,13 @@ def test_keys_are_in_reading_order(tmp_path):
     path = setup(tmp_path)[0]
     keys = list(yaml.safe_load(path.read_text()))
     assert keys[0] == "setup"
-    assert keys[1:6] == ["batch", "measurement_folder", "data_source_code", "site", "site_code"]
+    assert keys[1:6] == [
+        "batch",
+        "measurement_folder",
+        "data_source_code",
+        "site",
+        "site_code",
+    ]
     assert keys[-2:] == ["from_date", "to_date"]
 
 
@@ -178,8 +188,11 @@ def test_dates_and_labels_are_written_in_double_quotes(tmp_path):
 def test_a_version_that_looks_like_a_number_stays_text(tmp_path):
     # "0.9" unquoted would load as the number 0.9. Versions are always quoted.
     path = setup_entry(
-        tmp_path, make_entry(), provider_knowing_both_layers(),
-        now=NOW, batch_config=BATCH_CONFIG,
+        tmp_path,
+        make_entry(),
+        provider_knowing_both_layers(),
+        now=NOW,
+        batch_config=BATCH_CONFIG,
         versions={"hydrobot": "0.9", "whurl": "1.10"},
     )[0]
     header = yaml.safe_load(path.read_text())["setup"]
@@ -240,7 +253,9 @@ def test_write_run_config_itself_refuses_to_overwrite(tmp_path):
     # The same protection at the lowest level, in case something calls the
     # writer directly instead of going through setup_entry.
     run = resolve(make_entry(), provider_knowing_both_layers(), now=NOW)[0]
-    doc = config_document(make_entry(), run, now=NOW, batch_config="b", versions=VERSIONS)
+    doc = config_document(
+        make_entry(), run, now=NOW, batch_config="b", versions=VERSIONS
+    )
     write_run_config(tmp_path, run, doc)
     with pytest.raises(FileExistsError, match="analyst"):
         write_run_config(tmp_path, run, doc)
@@ -292,5 +307,3 @@ def test_package_versions_falls_back_when_not_installed(monkeypatch):
 
     monkeypatch.setattr(run_configs.md, "version", not_installed)
     assert package_versions() == {"hydrobot": "unknown", "whurl": "unknown"}
-
-

@@ -1,6 +1,7 @@
 #!/usr/bin/env python
 
 """Configuration for Sphinx docs."""
+
 #
 # hydrobot documentation build configuration file, created by
 # sphinx-quickstart on Fri Jun  9 13:47:02 2017.
@@ -25,7 +26,6 @@ import sys
 sys.path.insert(0, os.path.abspath(".."))
 
 import hydrobot
-
 
 # -- General configuration ---------------------------------------------
 

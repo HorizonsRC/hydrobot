@@ -31,7 +31,7 @@ from hydrobot.orchestration.expansion import RunConfig
 # Characters Windows (NTFS) doesn't allow in a file or folder name, plus the
 # path separators. Refusing them up front beats a confusing failure later.
 
-_ILLEGAL_CHARACTERS = set('\\/:*?"<>|') | {chr(c) for c in range (32)}
+_ILLEGAL_CHARACTERS = set('\\/:*?"<>|') | {chr(c) for c in range(32)}
 
 _DIR_KEYS = ("batch", "measurement_folder", "site")
 _FILE_KEYS = ("batch", "data_source_code", "site_code")
@@ -95,8 +95,9 @@ def _segment(name: str, value: object) -> str:
     elif text in {".", ".."} or text.endswith("."):
         problem = "is '.', '..', or ends with a dot"
     elif any(ch in _ILLEGAL_CHARACTERS for ch in text):
-        problem = 'contains one of \\ / : * ? < > | or a control character'
+        problem = "contains one of \\ / : * ? < > | or a control character"
     if problem:
-        raise ValueError(f"{name}={value!r} can't be used in a file path: it {problem}.")
+        raise ValueError(
+            f"{name}={value!r} can't be used in a file path: it {problem}."
+        )
     return text
-

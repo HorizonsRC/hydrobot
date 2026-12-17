@@ -160,6 +160,7 @@ def standard_frame(
     frame["Value"] = frame["Raw"]
     return StandardFrame(frame, used, notes)
 
+
 @dataclass(frozen=True)
 class QualityFrame:
     """A quality series ready to process, plus what happened building it."""

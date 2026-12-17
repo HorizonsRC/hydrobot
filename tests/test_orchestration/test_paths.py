@@ -43,7 +43,7 @@ def make_layered_run(**overrides):
         batch=503,
         measurement_folder="Water Temperature",
         data_source_code="WT",
-site="Lake Horowhenua at Buoy",
+        site="Lake Horowhenua at Buoy",
         site_code="LHB",
         layer_label="-500mm",
         **overrides,
@@ -75,10 +75,17 @@ def test_layer_label_of_none_means_unlayered():
 
 def test_root_can_be_given_as_text():
     # Callers may pass a plain string (e.g. a network path from a setting).
-    assert run_dir("some/root", make_run()) == Path("some/root") / "Dissolved Oxygen" / "500" / "Manawatu at Teachers College"
+    assert (
+        run_dir("some/root", make_run())
+        == Path("some/root")
+        / "Dissolved Oxygen"
+        / "500"
+        / "Manawatu at Teachers College"
+    )
 
 
 # --- run_filename ------------------------------------------------------------
+
 
 def test_unlayered_filename():
     # <batch>_<source>_<site_code>_<purpose>.<extension>
@@ -91,6 +98,7 @@ def test_layered_filename_includes_the_layer_label():
         run_filename(make_layered_run(), "config", "yaml")
         == "503_WT_LHB_-500mm_config.yaml"
     )
+
 
 def test_other_purposes_and_extensions():
     # The same function names every file in the run folder.
@@ -105,6 +113,7 @@ def test_numeric_layer_label_and_batch_are_fine():
 
 
 # --- Failure modes -----------------------------------------------------------
+
 
 def test_missing_keys_are_named_in_the_error():
     # An incomplete run config should say exactly which keys are absent.
@@ -133,12 +142,12 @@ def test_run_dir_needs_its_own_keys():
 @pytest.mark.parametrize(
     "bad_site",
     [
-        "Site/With/Slashes",    # would silently create extra folders
-        "Site: Upper",          # ':' isn't allowed in Windows names
-        "..",                   # would climb out of the batch folder
-        "Site."                 # Windows doesn't allow a trailing dot
-        " Padded ",             # leading/trailing spaces cause confusion
-        "",                     # nothing to name a folder with
+        "Site/With/Slashes",  # would silently create extra folders
+        "Site: Upper",  # ':' isn't allowed in Windows names
+        "..",  # would climb out of the batch folder
+        "Site."  # Windows doesn't allow a trailing dot
+        " Padded ",  # leading/trailing spaces cause confusion
+        "",  # nothing to name a folder with
     ],
 )
 def test_unsafe_site_names_are_refused(bad_site):

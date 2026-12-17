@@ -6,19 +6,17 @@ whatever sits behind it. Each method's docstring is a CONTRACT: every
 provider must behave exactly as described, including in the empty cases.
 """
 
-
 from collections.abc import Mapping
 from datetime import datetime
 from typing import Any, Protocol, runtime_checkable
 
 from hydrobot.providers.types import (
-    CheckData, 
+    CheckData,
     CheckSourceData,
     QualityData,
     SiteInfo,
-    StandardData
+    StandardData,
 )
-
 
 
 class DataProvider(Protocol):
@@ -114,14 +112,14 @@ class DataProvider(Protocol):
 @runtime_checkable
 class SupportsCheckSources(Protocol):
     """OPTIONAL: more than one place check data comes from.
-    
+
     A run can draw check data from several sources (the council's own field
     checks, state-of-environment measurements, hydro inspections, depth
     profiles), and each is plotted with its own marker. Where one lives (a
     second Hilltop file, a SQL table, a spreadsheet) is the provider's
-    business. Hydrobot only knows each source's TAG, a short code such as 
+    business. Hydrobot only knows each source's TAG, a short code such as
     ``SOE``, which is also the ``Source`` value in the check frame.
-    
+
     Detect it with ``isinstance(provider, SupportsCheckSources)``. A provider
     without it still works; a run that declares check sources then fails with a
     clear error instead of reading nothing.
@@ -129,9 +127,9 @@ class SupportsCheckSources(Protocol):
 
     def check_source_tags(self) -> frozenset[str]:
         """Return the tags of the check sources this provider can read.
-        
+
         Contract:
-        
+
         *   A set of non-empty strings. It must not change while the provider
             is open.
         """
@@ -146,27 +144,27 @@ class SupportsCheckSources(Protocol):
         params: Mapping[str, Any] | None = None,
     ) -> CheckSourceData:
         """Return the readings of one check source, with metadata.
-        
+
         ``params`` holds options for this source that the run config supplies
         (usually ``measurement``, for sources kept as series). What each
         source accepts is the provider's to document.
-        
+
         Contract
-        
-        *    Found: a ``CheckSourceData`` (see types.py): indexed by time,
-             ascending, with a float64 ``Value`` column, already typed and
-             scaled. Callers must not convert.
-        *    ``metadata["origin"]`` is always set, with ``source_tag`` equal to
-             ``source``, and the ``site``, ``from_date`` and ``to_date`` that
-             were asked. Origin fields that mean nothing for this source (the
-             ``hts`` of a SQL table) are empty strings.
-        *    Nothing in the range: EMPTY data that still has the ``Value``
-             column, and an origin. Not an error; the caller reports it.
-        *    ``source`` key the source does not understand: raise
-             ``ValueError`` naming it. A typo in config must not quietly change what is
-             read.
-        *    A site the source doesn't know: raise ``DataProviderError``.
-        *    The result is the caller's to change. Modifying it must not affect
-             a later read (return a copy of anything cached).
+
+        *   Found: a ``CheckSourceData`` (see types.py): indexed by time,
+            ascending, with a float64 ``Value`` column, already typed and
+            scaled. Callers must not convert.
+        *   ``metadata["origin"]`` is always set, with ``source_tag`` equal to
+            ``source``, and the ``site``, ``from_date`` and ``to_date`` that
+            were asked. Origin fields that mean nothing for this source (the
+            ``hts`` of a SQL table) are empty strings.
+        *   Nothing in the range: EMPTY data that still has the ``Value``
+            column, and an origin. Not an error; the caller reports it.
+        *   ``source`` key the source does not understand: raise
+            ``ValueError`` naming it. A typo in config must not quietly change what is
+            read.
+        *   A site the source doesn't know: raise ``DataProviderError``.
+        *   The result is the caller's to change. Modifying it must not affect
+            a later read (return a copy of anything cached).
         """
         ...

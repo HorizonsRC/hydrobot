@@ -386,9 +386,9 @@ def make_check_source(
     **extra_columns: list,
 ) -> CheckSourceData:
     """Build a ``CheckSourceData`` the way a provider returns one.
-    
+
     Each row is ``(time, value, comment)``, with times written like
-    ``"2025-01-01 09:00"``. ``extra_columns`` adds source_specific columns, one
+    ``"2025-01-01 09:00"``. ``extra_columns`` adds source-specific columns, one
     list per column, a value for each row. The origin is added when it is read.
     """
     index = pd.DatetimeIndex([datetime.fromisoformat(r[0]) for r in rows], name="Time")
@@ -398,11 +398,11 @@ def make_check_source(
             "Comment": pd.Series([r[2] for r in rows], index=index, dtype="object"),
         }
     )
-    for name, values in extra_colums.items():
+    for name, values in extra_columns.items():
         frame[name] = values
     return CheckSourceData(data=frame, metadata={"units": units})
 
-    
+
 class FakeProvider:
     """A DataProvider with canned answers that records every call.
 
@@ -560,3 +560,4 @@ def make_run_config(**overrides) -> dict:
         "to_date": "2025-01-01 01:00",
     }
     config.update(overrides)
+    return config

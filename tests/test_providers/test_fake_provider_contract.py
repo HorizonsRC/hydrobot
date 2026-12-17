@@ -112,7 +112,7 @@ class TestTheContractCatchesASharedCache:
             site=SITE,
             window=(datetime(2025, 1, 1), datetime(2025, 1, 2)),
             empty_window=(datetime(2025, 2, 1), datetime(2025, 2, 2)),
-            unkwown_site="x",
+            unknown_site="x",
             params={"SOE": {"measurement": "m"}},
         )
         with pytest.raises(AssertionError):
