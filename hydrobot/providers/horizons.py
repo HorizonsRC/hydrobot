@@ -6,8 +6,10 @@ hydrobot only sees the DataProvider protocol (see protocol.py)
 """
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import datetime
+from typing import Any
+
 from urllib.parse import urlsplit, urlunsplit
 
 import pandas as pd
@@ -19,9 +21,11 @@ from whurl.schemas.requests import GetDataRequest
 from hydrobot.orchestration.resume import resume_point
 from hydrobot.providers.types import (
     CheckData,
+    CheckSourceData,
     DataProviderError,
     Origin,
     QualityData,
+    SourceNotSupportedError,
     SiteInfo,
     StandardData,
 )
@@ -280,6 +284,100 @@ class HorizonsProvider:
         return CheckData(data=found.data.timeseries, metadata=metadata)
 
     # -------------------------------------------------------------------------
+    # Check sources (the optional SupportsCheckSources capability)
+    # -------------------------------------------------------------------------
+    # Two tags so far:
+    #
+    #    HTP    the council's own check series: a CheckSeries in the CHECK hts
+    #    SOE    state-of-the-environment field measurements. Hilltop keeps these
+    #           as a plain StdSeries, but in teh CHECK hts. That quirk stays in
+    #           here: the rest of hydrobot only ever sees a tag.
+
+    def check_source_tags(self) -> frozenset[str]:
+        """Return the tags of the check sources this provider can read."""
+        return frozenset(self._check_source_readers())
+
+    def get_check_source(
+        self,
+        site: str,
+        source: str,
+        from_date: datetime,
+        to_date: datetime,
+        params: Mapping[str, Any] | None = None,
+    ) -> CheckSourceData:
+        """Return one check source's readings (see ``SupportsCheckSources``).
+
+        Both sources take one parameter, ``measurement``: the full Hilltop
+        name of the series to read (``Check Pressure [Atmospheric Pressure]``
+        for HTP, ``Field Baro Pressure (HRC)`` for SOE).
+        """
+        readers = self._check_source_readers()
+        if source not in readers:
+            raise SourceNotSupportedError(
+                f"No check source {source!r}. Available: {sorted(readers)}"
+            )
+        measurement = _measurement_param(source, params)
+        return readers[source](site, measurement, from_date, to_date)
+
+    def _check_source_readers(self) -> dict[str, Callable[..., CheckSourceData]]:
+        """Each tag, with the method that reads it."""
+        return {"HTP": self._read_htp, "SOE": self._read_soe}
+
+    def _read_htp(self, site, measurement, from_date, to_date) -> CheckSourceData:
+        """HTP: check data, reshaped so the check item is called ``Value``."""
+        check = self.get_check(site, measurement, from_date, to_date)
+        origin = check.metadata["origin"]
+        if check.data.empty:
+            return _empty_source(origin)
+
+        item, _ = _split_measurement_name(measurement)
+        if item not in check.data.columns:
+            raise DataProviderError(
+                f"Check data for {site!r} / {measurement!r} has no item {item!r}. "
+                f"Items available: {list(check.data.columns)}."
+            )
+        units = next(
+            i["units"] for i in check.metadata["items"] if i["item_name"] == item
+        )
+        data = check.data.rename(columns={item: "Value"})
+        data = data.astype({"Value": "float64"}).sort_index()
+        return CheckSourceData(data=data, metadata={"units": units, "origin": origin})
+
+    def _read_soe(self, site, measurement, from_date, to_date) -> CheckSourceData:
+        """SOE: a standard series, read from the check HTS."""
+        response, request_url = self._fetch(
+            self.check_client,
+            site=site,
+            measurement=measurement,
+            from_datetime=from_date,
+            to_datetime=to_date,
+            ts_type="StdSeries",
+        )
+        origin = self._origin(
+            self.check_client,
+            request_url,
+            site=site,
+            measurement=measurement,
+            ts_type="StdSeries",
+            from_date=from_date,
+            to_date=to_date,
+            source_tag="SOE",
+        )
+        found = _matching_series(response, measurement, "StdSeries", site)
+        if found is None:
+            return _empty_source(origin)
+
+        series = found.data.timeseries
+        if series.shape[1] != 1:
+            raise DataProviderError(
+                f"Expected a single value column for {site!r} / {measurement!r}; "
+                f"got {list(series.columns)}."
+            )
+        data = series.set_axis(["Value"], axis=1).astype("float64").sort_index()
+        units = found.data_source.item_info[0].units
+        return CheckSourceData(data=data, metadata={"units": units, "origin": origin})
+
+    # -------------------------------------------------------------------------
     # Where did the last processing run get to?
     # -------------------------------------------------------------------------
 
@@ -432,6 +530,7 @@ class HorizonsProvider:
         ts_type: str,
         from_date: datetime,
         to_date: datetime,
+        source_tag: str | None = None,
     ) -> Origin:
         """Describe a read: which server and HTS, what was asked, and when.
 
@@ -440,7 +539,7 @@ class HorizonsProvider:
         """
         return Origin(
             provider=self.PROVIDER_NAME,
-            source_tag=self.SOURCE_TAG,
+            source_tag=source_tag or self.SOURCE_TAG,
             base_url=_public_url(client.base_url),
             hts=client.hts_endpoint,
             request_url=_public_request_url(request_url),
@@ -466,6 +565,30 @@ def _timeseries(response, site: str, measurement: str) -> pd.DataFrame:
             f"Multiple measurement returned for {site} and {measurement}."
         )
     return found[0].data.timeseries if found else pd.DataFrame()
+
+
+def _measurement_param(source: str, params: Mapping[str, Any] | None) -> str:
+    """The ``measurement`` a check source needs, refusing anything else.
+
+    A typo in config (``measurement``) must not quietly read nothing.
+    """
+    params = dict(params or {})
+    unknown = set(params) - {"measurement"}
+    if unknown:
+        raise ValueError(
+            f"Check source {source!r} has no parameter {sorted(unknown)}. "
+            "It takes: ['measurement']."
+        )
+    if not params.get("measurement"):
+        raise ValueError(f"Check source {source!r} needs a 'measurement' parameter.")
+    return params["measurement"]
+
+
+def _empty_source(origin: Origin) -> CheckSourceData:
+    """A check source with nothing in range: no rows, but ``Value`` is still a column."""
+    index = pd.DatetimeIndex([], name="Time")
+    data = pd.DataFrame({"Value": pd.Series([], index=index, dtype="float64")})
+    return CheckSourceData(data=data, metadata={"origin": origin})
 
 
 def _quality_series(df: pd.DataFrame) -> pd.Series:

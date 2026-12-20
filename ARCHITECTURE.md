@@ -243,10 +243,10 @@ Each method's docstring in `protocol.py` is the contract. In short:
   contract: every method's docstring states the rules, and `tests/provider_contract.py`
   turns them into tests a provider's author runs against their own provider (subclass
   `CheckSourceContract`, supply a `case` fixture). A provider passing the suite works
-  with hydrobot. The suite so far covers the check source capability only, and has been
-  run against the fake provider only. Reads that every provider needs (standard,
-  quality, check `last_processed_time`, `get_site_info`) still need their contract
-  tests, and the Horizons provider needs a harness for them.
+  with hydrobot. The suite so far covers the check source capability only. It runs
+  against the fake provider and the Horizons provider (`test_horizons_check_sources.py`,
+  over a pretend check HTS). Reads that every provider needs (standard, quality, check
+  `last_processed_time`, `get_site_info`) still need their contract tests.
 - **Required and optional.** `DataProvider` is required (it now also declares
   `close()`, which `open_run` relies on). Anything beyond it is an optional capability,
   a separate protocol detected with `isinstance` (they are `runtime_checkable`). A run
@@ -624,15 +624,20 @@ doubles as the restore test).
 - Shadoof is not yet a dependency, so setup can't collect its wheel yet.
 - `raw.zip`: the recording wrapper, whether whurl exposes the raw response, and the
   reprocess behaviour (section 11).
-- **Check sources (decided direction, section 7).** To build next: the Horizons
-  implementation (which tags: `HTP`, `SOE` first; the SQL inspection and the depth
-  profile after), the Processor reading declared sources into one check frame, the tag
-  registry, and replacing `get_measurement_dataframe` with it.
+- **Check sources (decided direction, section 7).** Built: the protocol, the contract
+  tests, and Horizons' `HTP` (a `CheckSeries` in the check HTS) and `SOE` (a `StdSeries`
+  in the check HTS). Both take one param, `measurement`. Still to build: the SQL
+  inspections and the depth profile, the Processor reading declared sources into one
+  check frame (with `use: qc | display`), the tag registry, and replacing
+  `get_measurement_dataframe` with it. Not verified against a live server: the SoE
+  series' real item layout (one value column assumed; anything else is an error that
+  lists the columns).
 - `Origin` is Hilltop-shaped (`base_url`, `hts`, `ts_type`, `request_url`). Non-Hilltop
   sources fill the meaningless ones with empty strings for now. Decide wether to
   generalise it (e.g. one `location` field) before anohter provider is written.
-- Contract tests for the required reads, and a harness to run them against the Horizons
-  provider (which needs a fake HTTP client, as `test_with_horizons_provider.py` has).
+- Contract tests for the required reads (standard, quality, check, `last_processed_time`,
+  `get_site_info`). The Horizons harness for them can reuse the one in
+  `test_horizons_check_sources.py`.
 - Comparison series: config shape and axis handling, when the report is rewritten.
 - The scope's Next Steps item 3 says "generation" where the folders now say "batch":
   presumably left over from earlier wording.
