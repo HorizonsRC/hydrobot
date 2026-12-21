@@ -97,7 +97,30 @@ reading the batch config file, batch number allocation, wheel collection, and th
 `report.html` rewrite (below). Batch-level keys the batch config must supply:
 `measurement_folder` and `data_source_code`. `batch` is no longer one of them: setup
 allocates it.
-  
+
+### Command line (planned, none built)
+
+The user-facing surface is ONE command, `hb`, with subcommands. Discoverable
+(`hb --help`), one install, shared options and logging.
+- **Three layers, logic in only the bottom one.** A tested library function (`open_run`,
+  `setup_entry`, ...); a thin command that parses arguments, calls it, prints, and sets
+  the exit code; and a generated script only for what analysts edit (the per-site
+  `script.py` with its template and comparison series). Logic in `scripts/` is the
+  failure mode this avoids.
+- **Analyst commands:** `hb setup`, `hb run`, `hb commit`, `hb check-archive`. Wheel
+  archiving is something setup does, not something an analyst meets.
+- **Admin and diagnostic commands:** `hb archive-deps <share>` (archive the current
+  environment into the shared wheelhouse, with a verify mode that does the restore
+  test), and `hb diag ...` (`scripts/try_provider_live.py` is the first candidate).
+  One-off analysis scripts stay out of the command set.
+- **Single-site is a batch of one:** the same folders, log rows and commands; it differs
+  only in how the entry is chosen (a flag, not a batch config). It takes a batch number.
+  The overhead (a row and a folder) must stay negligible for the analyst.
+- **Version guard first:** `hb run` compares the batch's recorded versions with the
+  installed ones and refuses on a mismatch. Later, the generated `.bat` builds the
+  batch's environment (see the reproducibility policy) and calls `hb run` inside it.
+- **Build order:** each command arrives with its library function. First `hb diag
+  provider` and `hb run` (`open_run` exists), to get feedback on a small surface.
 
 ## 4. Vocabulary
 
@@ -340,6 +363,20 @@ now kept as a float instead of truncated. **Unconfirmed:** whether a live server
 really sends fractions under `I`; only a fixture does.
 - Follow-up, not done: the provider's `_request_url_for` can use `error.url` and be
   deleted.
+- **Found live, not fixed: whurl cannot read `WQData`.** A `GetData` for an SoE series
+  (`DataType` `WQData`, e.g. `Field Baro Pressure (HRC)` in the check HTS) answers
+  with one `<E>` per SAMPLE: `<T>`, a `<Value>` element (not `<I1>`), a
+  `<QualityCode>` (missing on the newest records) and about 25 `<Parameter Name=..
+  Value=../>` elements of sample metadata (sample ID, weather, comments, depth...).
+  `ItemInfo` has no `Divisor`. whurl's `construct_dataframe` looks for the column
+  `I<ItemNumber>`, which is not there, and raises a bare `KeyError(<item name>)`. The
+  same error comes from any response whose entries lack a described item (an empty
+  `<Data>` block does it too, reproduced). Wanted: parse `WQData` into a frame with
+  `DateTime`, the item column from `Value`, `Quality` from `QualityCode`, and the
+  parameters as columns; and raise a `HilltopParseError` saying which item is missing
+  instead of a `KeyError`. The old reader (`data_acquisition.get_server_dataframe`)
+  did this by hand. The fixture is the pasted live response, with names, IDs and
+  GUIDs scrubbed.
 - Still open: profile interpolation (`interpolate_depth_profiles`) may need a whurl read.
 
 **Findings in the OLD code (Python 3.14, pandas 3.0.5, numpy 2.5.3, the lock-file
@@ -510,7 +547,10 @@ out of the *check* HTS file (the `hts_type` argument chose the file, not the ser
 type). It is used only for the SoE (state of the environment) field measurements, e.g.
 `Field Baro Pressure (HRC)`, and every caller passes `"check"`. The provider has no way
 to read a standard series from the check file: `get_standard` uses the standard client
-and `get_check` asks for `CheckSeries`. See Open decisions.
+and `get_check` asks for `CheckSeries`. **Found live: the SoE series are not plain
+series.** They are `WQData` (per-sample records with a `QualityCode` and about 25
+sample `Parameter`s), which whurl cannot yet read (section 9), and their units read
+`mbars` where HTP's read `hPa`. See Open decisions.
 
 **Processor from config (done).** `hydrobot/initialiser.py` is the glue the Processor
 must not contain (section 2). Whoever builds a provider closes it.
@@ -586,6 +626,17 @@ keeps what was fetched as well as what ran.
   once, so growth follows dependency changes, not batch count), the installer for each
   python version in use, and the Microsoft C++ runtime installer. Rebuilding is
   `pip install --no-index --find-links <wheelhouse> -r <lockfile>`.
+- **Environments are a disposable cache, not a shared venv.** The lockfile is the source
+  of truth. A local environment is built on demand, keyed by the lockfile's hash
+  (`<local>/hb-envs/<hash>/`), from the wheelhouse with no PyPI, and reused after that;
+  old ones are garbage-collected. A venv or interpreter on the share is rejected: venvs
+  record absolute paths, importing thousands of small files over SMB is slow, updating
+  one under a running analyst collides, an environment changed in place can no longer
+  say what ran a batch, and a share outage would stop everyone. A first run of a batch
+  on a machine is therefore a restore test of the archive. We install our own
+  interpreters (nothing here waits on IT), so each interpreter installer is archived
+  with the wheels. Offline use is not a priority (RDP and VPN if it comes to that).
+  Build time from the share is unmeasured.
 - **Per site run:** `raw.zip`, below.
 - **Not kept:** source distributions, container or VM images, a wheelhouse copy per batch.
   Restore one old batch onto a clean machine once, to prove the process works, and again
@@ -625,13 +676,14 @@ doubles as the restore test).
 - `raw.zip`: the recording wrapper, whether whurl exposes the raw response, and the
   reprocess behaviour (section 11).
 - **Check sources (decided direction, section 7).** Built: the protocol, the contract
-  tests, and Horizons' `HTP` (a `CheckSeries` in the check HTS) and `SOE` (a `StdSeries`
-  in the check HTS). Both take one param, `measurement`. Still to build: the SQL
+  tests, and Horizons' `HTP` (a `CheckSeries` in the check HTS; confirmed live) and `SOE` (a
+  `StdSeries` in the check HTS; **blocked**: the live data is `WQData`, see section 9).
+  Both take one param, `measurement`. Still to build: the SQL
   inspections and the depth profile, the Processor reading declared sources into one
   check frame (with `use: qc | display`), the tag registry, and replacing
-  `get_measurement_dataframe` with it. Not verified against a live server: the SoE
-  series' real item layout (one value column assumed; anything else is an error that
-  lists the columns).
+  `get_measurement_dataframe` with it. `_read_soe` assumes one value
+  column, which the live data contradicts; once whurl reads `WQData` it must decide what
+  to pass through (`Value`, `Quality`, the sample parameters; `Comments` as `Comment`?).
 - `Origin` is Hilltop-shaped (`base_url`, `hts`, `ts_type`, `request_url`). Non-Hilltop
   sources fill the meaningless ones with empty strings for now. Decide wether to
   generalise it (e.g. one `location` field) before anohter provider is written.
@@ -639,6 +691,18 @@ doubles as the restore test).
   `get_site_info`). The Horizons harness for them can reuse the one in
   `test_horizons_check_sources.py`.
 - Comparison series: config shape and axis handling, when the report is rewritten.
+- Wrap whurl parse failures (`KeyError`, `ValueError`, which includes pydantic's
+  `ValidationError`) in `_fetch` as `DataProviderError`, with the site, measurement,
+  request URL and the original as the cause. Today `KeyError: 'Field Baro Pressure
+  (HRC)'` says nothing. The test fixture should be the real parser fed the pasted XML.
+- Unit spellings differ between sources (`hPa`, `mbars`: the same thing). Anything that
+  groups series by units (secondary axes) needs a normalising table, in the provider or
+  the tag registry.
+- SoE `QualityCode`: 600 on archived records, absent on the newest. Decide how a missing
+  code should be treated before an SoE source can be `use: qc`.
+- Live-check findings so far: Hilltop does not check text after the closing `]` of
+  `Item [Data Source]` (a typo there is accepted); the real `Comment` is a nullable
+  string with `<NA>` for blanks, which will meet `""` from other sources.
 - The scope's Next Steps item 3 says "generation" where the folders now say "batch":
   presumably left over from earlier wording.
 - Layered check data: CSV import versus a manual upload first.
@@ -682,3 +746,7 @@ doubles as the restore test).
 - Before building on a scratch checkout, check it is what you think it is. One of
   mine held unexplained, uncommitted changes that would otherwise have gone into a
   patch.
+- Before this branch ships (agreed): the cleanup is the PENULTIMATE commit: extract
+  anything worth keeping from `scripts/` and `prototypes/` (into library functions,
+  tests, or `hb diag` commands) and delete both. The last piece of work is the devops
+  simplification, with blocking tests in GitHub Actions.
