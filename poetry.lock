@@ -4822,4 +4822,4 @@ test = ["pytest", "pytest-cov", "pytest-dependency", "pytest-mock"]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.14.1,<4.0"
-content-hash = "e1c2d378881527412219552919ae03bdaa0f94463f90de41ccf9cd5960736764"
+content-hash = "223c020ef3ea84608adad0f417355e6174ae625547b8bb011edb964d150b80f2"

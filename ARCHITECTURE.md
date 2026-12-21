@@ -371,12 +371,22 @@ really sends fractions under `I`; only a fixture does.
   `ItemInfo` has no `Divisor`. whurl's `construct_dataframe` looks for the column
   `I<ItemNumber>`, which is not there, and raises a bare `KeyError(<item name>)`. The
   same error comes from any response whose entries lack a described item (an empty
-  `<Data>` block does it too, reproduced). Wanted: parse `WQData` into a frame with
-  `DateTime`, the item column from `Value`, `Quality` from `QualityCode`, and the
-  parameters as columns; and raise a `HilltopParseError` saying which item is missing
-  instead of a `KeyError`. The old reader (`data_acquisition.get_server_dataframe`)
+  `<Data>` block does it too, reproduced). **Part fixed in whurl 0.2.3:** that failure is now a
+  `HilltopParseError` naming the
+  item, the column it expected and the columns present, with the URL in the message and
+  the raw reponse on `.raw_response`; and `client._parse` turns any model-construction
+  failure (`KeyError`, pydantic `ValidationError`) into one too, as its docstring
+  promised. Checked end to end with the real parser: it reaches hydrobot as a
+  `DataProviderError` (the existing `_fetch` handling) with the `HilltopParseError` as
+  its cause, so hydrobot needed no change. **Still wanted:** parse `WQData` itself, into
+  a frame with `DateTime`, the item column from `Value`, `Quality` from `QualityCode`,
+  with the sample parameters in a separate `.parameters` frame (same index) and a
+  derived joined view, so `timeseries` keeps one shape for every data type;
+  `to_xml_dict` should raise a clear error for `WQData` (SOE is  read-only for us). Also
+  wanted: keep the raw response text on `GetDataResponse` (`raw_xml`), which `raw.zip`
+  needs. The old reader (`data_acquisition.get_server_dataframe`)
   did this by hand. The fixture is the pasted live response, with names, IDs and
-  GUIDs scrubbed.
+  GUIDs scrubbed. 
 - Still open: profile interpolation (`interpolate_depth_profiles`) may need a whurl read.
 
 **Findings in the OLD code (Python 3.14, pandas 3.0.5, numpy 2.5.3, the lock-file
@@ -691,10 +701,6 @@ doubles as the restore test).
   `get_site_info`). The Horizons harness for them can reuse the one in
   `test_horizons_check_sources.py`.
 - Comparison series: config shape and axis handling, when the report is rewritten.
-- Wrap whurl parse failures (`KeyError`, `ValueError`, which includes pydantic's
-  `ValidationError`) in `_fetch` as `DataProviderError`, with the site, measurement,
-  request URL and the original as the cause. Today `KeyError: 'Field Baro Pressure
-  (HRC)'` says nothing. The test fixture should be the real parser fed the pasted XML.
 - Unit spellings differ between sources (`hPa`, `mbars`: the same thing). Anything that
   groups series by units (secondary axes) needs a normalising table, in the provider or
   the tag registry.
